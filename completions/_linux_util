@@ -320,6 +320,7 @@ _linux_util_utilities=(
     'WezTerm'
     'WhatsApp'
     'WinApps'
+    'WinBoat'
     'Wine'
     'WireGuard Client'
     'WireGuard Server'

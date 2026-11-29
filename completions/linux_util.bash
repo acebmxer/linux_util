@@ -318,6 +318,7 @@ VSCodium
 WezTerm
 WhatsApp
 WinApps
+WinBoat
 Wine
 WireGuard Client
 WireGuard Server

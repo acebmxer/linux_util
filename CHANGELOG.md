@@ -12,6 +12,23 @@ when a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **WinBoat** under **Productivity**. It runs Windows applications (Office,
+  Adobe and anything else installed in Windows) as ordinary windows on the Linux
+  desktop. Unlike WinApps, it is a graphical app that creates and manages the
+  Windows container itself. Installed from WinBoat's own GitHub release, checked
+  against the SHA-256 GitHub publishes, with FreeRDP 3 added; offered on x86_64
+  Fedora, Debian and Ubuntu. It does not install Docker or Podman or enable KVM:
+  it warns when either is missing and points to the Docker and Podman entries.
+  Uninstall removes the program only and keeps the Windows container, its disk
+  and your WinBoat settings.
+
+### Changed
+
+- WinApps and WinBoat now share one FreeRDP 3 install step. WinApps behaves as
+  before.
+
 ## [1.13.2] - 2026-11-27
 
 ### Fixed

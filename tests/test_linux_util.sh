@@ -6634,6 +6634,131 @@ test_krdpc_version_spelling() {
     assert_eq $'0.1.0-beta.7\n0.1.0-beta.7\nnone=[]' "$out" "rpm, deb and Arch spellings of the version all read like the release tag"
 }
 
+# --- WinBoat ---
+echo ""
+echo "=== WinBoat ==="
+
+test_winboat_registered() {
+    local f="${SCRIPT_DIR}/lib/installers.sh" gaps=0 fn line
+    grep -qE '^[[:space:]]*register_utility "WinBoat"[[:space:]]+install_winboat ' "$f" || { gaps=1; echo "  not registered"; }
+    grep -qF 'UTILITY_CATEGORY["WinBoat"]="Productivity"' "$f" || { gaps=1; echo "  no category"; }
+    grep -qF 'UTILITY_DESCRIPTION["WinBoat"]=' "$f" || { gaps=1; echo "  no description"; }
+    grep -qF '"WinBoat=/usr/bin/winboat"' "$f" && grep -qF '"WinBoat=_winboat_latest_version"' "$f" || { gaps=1; echo "  no upstream marker"; }
+    for fn in install check uninstall update get_version; do
+        grep -q "^${fn}_winboat()" "${SCRIPT_DIR}/lib/installers/winboat.sh" || { gaps=1; echo "  missing ${fn}_winboat"; }
+    done
+    grep -qxF "    'WinBoat'" "${SCRIPT_DIR}/completions/_linux_util" || { gaps=1; echo "  missing zsh completion"; }
+    grep -qxF "WinBoat" "${SCRIPT_DIR}/completions/linux_util.bash" || { gaps=1; echo "  missing bash completion"; }
+    grep -qF '| **WinBoat** |' "${SCRIPT_DIR}/docs/utilities.md" || { gaps=1; echo "  missing docs row"; }
+    # Offered only where its release has a package: x86_64 on Fedora, Debian and Ubuntu.
+    line=$(grep -n 'register_utility "WinBoat"' "$f" | cut -d: -f1)
+    sed -n "$((line-1))p" "$f" | grep -qF '"$(uname -m)" == "x86_64"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF '"fedora"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF '"debian"' || { gaps=1; echo "  architecture or distro gate wrong"; }
+    assert_eq "0" "$gaps" "WinBoat is registered with category, description, upstream marker, completions, docs row, gate and all five functions"
+}
+
+# The names WinBoat's v0.9.2 release really publishes: only the package for this
+# family is taken, never the AppImage, the tarball or the guest-server zip.
+test_winboat_release_names() {
+    local out fam n
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        for fam in fedora debian suse arch; do
+            DISTRO_FAMILY=$fam
+            for n in winboat-0.9.2-x86_64.rpm winboat-0.9.2-amd64.deb winboat-0.9.2-x64.tar.gz \
+                     winboat-0.9.2-x86_64.AppImage winboat-linux-unpacked.zip winboat_guest_server.zip; do
+                re=$(_winboat_asset_re) || { echo "none:$fam"; break; }
+                [[ "$n" =~ ^(${re})$ ]] && echo "match:$fam:$n"
+            done
+        done
+    )
+    assert_contains "$out" "^match:fedora:winboat-0.9.2-x86_64.rpm$" "Fedora takes the rpm"
+    assert_contains "$out" "^match:debian:winboat-0.9.2-amd64.deb$" "Debian and Ubuntu take the deb"
+    assert_eq "2" "$(grep -c '^match:' <<<"$out")" "no other release file is taken"
+    assert_contains "$out" "^none:suse$" "openSUSE has no WinBoat package"
+    assert_contains "$out" "^none:arch$" "Arch has no WinBoat package"
+}
+
+test_winboat_version_and_update() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        _ver_from_pkg() { printf '%s\n' '0.9.2'; }
+        get_version_winboat
+        _ver_from_pkg() { return 1; }; echo "none=[$(get_version_winboat)]"
+        github_latest_tag() { echo v0.9.2; }
+        _ver_from_pkg() { printf '%s\n' '0.9.2'; }
+        _winboat_install_release() { echo "reinstalled"; }
+        update_winboat
+        github_latest_tag() { echo v0.9.3; }
+        update_winboat
+    )
+    assert_contains "$out" "^0\.9\.2$" "the installed version reads like the release tag"
+    assert_contains "$out" "^none=\[\]$" "no version when the package is missing"
+    assert_eq "1" "$(grep -c '^reinstalled$' <<<"$out")" "update downloads only when the release is newer"
+}
+
+test_winboat_install_flow() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        ensure_tools() { echo "tools"; }
+        ensure_freerdp3() { echo "freerdp3"; }
+        freerdp_major_version() { echo 3; }
+        _winboat_install_release() { echo "release"; }
+        _winboat_prerequisite_hints() { echo "hints"; }
+        pkg_remove() { echo "remove:$*"; }
+        install_winboat
+        ensure_freerdp3() { return 1; }
+        install_winboat || echo "stopped-without-freerdp"
+        uninstall_winboat
+    )
+    assert_eq $'tools\nfreerdp3\nrelease\nhints' "$(grep -E '^(tools|freerdp3|release|hints)$' <<<"$out" | head -4)" "install adds FreeRDP 3, then the package, then says what else is needed"
+    assert_contains "$out" "^stopped-without-freerdp$" "install stops when FreeRDP 3 cannot be provided"
+    assert_eq "1" "$(grep -c '^release$' <<<"$out")" "the package is not installed without FreeRDP 3"
+    assert_contains "$out" "^remove:winboat$" "uninstall removes the package"
+    assert_contains "$out" "container, its disk and ~/.local/share/winboat-app were left" "uninstall says what it kept"
+}
+
+# WinApps and WinBoat both use the one FreeRDP 3 step in _shared.sh.
+test_freerdp3_shared_helper() {
+    local out dir
+    dir=$(mktemp -d)
+    printf '#!/bin/sh\necho "This is FreeRDP version 3.9.0"\n' >"$dir/xfreerdp3"
+    printf '#!/bin/sh\necho "This is FreeRDP version 2.11.7"\n' >"$dir/xfreerdp"
+    chmod +x "$dir/xfreerdp3" "$dir/xfreerdp"
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+        PATH="$dir:/usr/bin:/bin"; freerdp_major_version
+        rm "$dir/xfreerdp3"; PATH="$dir:/usr/bin:/bin"; freerdp_major_version
+        rm "$dir/xfreerdp"; PATH="$dir:/usr/bin:/bin"; freerdp_major_version || echo "none"
+    )
+    rm -rf "$dir"
+    assert_eq $'3\n2\nnone' "$out" "freerdp_major_version reads xfreerdp3, then xfreerdp, then reports nothing"
+
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+        pkg_install() { echo "pkg:$*"; }
+        ensure_epel() { echo "epel"; }
+        warn() { echo "warn"; }
+        freerdp_flatpak_install() { echo "flatpak"; }
+        apt-cache() { return 0; }
+        DISTRO_FAMILY=debian; ensure_freerdp3
+        apt-cache() { return 1; }
+        DISTRO_FAMILY=debian; ensure_freerdp3
+        DISTRO_FAMILY=fedora; ensure_freerdp3
+        DISTRO_FAMILY=rhel;   ensure_freerdp3
+        DISTRO_FAMILY=arch;   ensure_freerdp3
+        error() { :; }
+        DISTRO_FAMILY=alpine; ensure_freerdp3 || echo "unsupported"
+    )
+    assert_eq $'pkg:freerdp3-x11\nwarn\nflatpak\npkg:freerdp\nepel\npkg:freerdp\npkg:--needed freerdp\nunsupported' "$out" "ensure_freerdp3 picks the right package or Flathub per family"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/winapps.sh")" "ensure_freerdp3" "WinApps installs FreeRDP 3 through the shared step"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/winboat.sh")" "ensure_freerdp3" "WinBoat installs FreeRDP 3 through the shared step"
+    assert_false "WinApps keeps no private copy of the FreeRDP install" grep -q "freerdp3-x11\|com.freerdp.FreeRDP" "${SCRIPT_DIR}/lib/installers/winapps.sh"
+}
+
 # --- Verified GitHub downloads ---
 _GH_FIXTURE='{"tag_name": "v1.2.3","assets": [
  {"name": "tool_1.2.3_linux_x86_64.tar.gz","uploader": {"login": "bot"},"size": 9,"digest": "sha256:'"$(printf 'a%.0s' {1..64})"'","browser_download_url": "https://x/tool_1.2.3_linux_x86_64.tar.gz"},
@@ -7429,6 +7554,11 @@ test_github_binary_install_without_find
 test_krdpc_registered
 test_krdpc_release_lookup
 test_krdpc_version_spelling
+test_winboat_registered
+test_winboat_release_names
+test_winboat_version_and_update
+test_winboat_install_flow
+test_freerdp3_shared_helper
 test_github_asset_info
 test_github_asset_download_checks_digest
 test_upstream_arch_and_regex

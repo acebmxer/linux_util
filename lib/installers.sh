@@ -364,6 +364,10 @@ register_utility "Vorta"               install_vorta            check_vorta     
 register_utility "Vivaldi Browser"     install_vivaldi          check_vivaldi          uninstall_vivaldi          update_vivaldi             get_version_vivaldi
 register_utility "VLC"                 install_vlc              check_vlc              uninstall_vlc              update_vlc                 get_version_vlc
 register_utility "WinApps"             install_winapps          check_winapps          uninstall_winapps          update_winapps             get_version_winapps
+# WinBoat: its own GitHub release is an x86_64 .rpm (Fedora) or .deb (Debian, Ubuntu).
+if [[ "$(uname -m)" == "x86_64" && ( "$DISTRO_FAMILY" == "fedora" || "$DISTRO_FAMILY" == "debian" ) ]]; then
+    register_utility "WinBoat"           install_winboat          check_winboat          uninstall_winboat          update_winboat             get_version_winboat
+fi
 register_utility "Wine"               install_wine             check_wine             uninstall_wine             update_wine                get_version_wine
 register_utility "WireGuard Client"    install_wireguard_client check_wireguard_client uninstall_wireguard_client update_wireguard_client    get_version_wireguard_client
 register_utility "WireGuard Server"    install_wireguard_server check_wireguard_server uninstall_wireguard_server update_wireguard_server    get_version_wireguard_server
@@ -833,6 +837,7 @@ UTILITY_CATEGORY["Visual Studio Code"]="Development"
 UTILITY_CATEGORY["VSCodium"]="Development"
 UTILITY_CATEGORY["Vivaldi Browser"]="Internet"
 UTILITY_CATEGORY["WinApps"]="Productivity"
+UTILITY_CATEGORY["WinBoat"]="Productivity"
 UTILITY_CATEGORY["Wine"]="Gaming"
 UTILITY_CATEGORY["WireGuard Client"]="Internet"
 UTILITY_CATEGORY["WireGuard Server"]="Internet"
@@ -1467,6 +1472,7 @@ UTILITY_DESCRIPTION["OnlyOffice"]="Office suite with strong Microsoft Office for
 UTILITY_DESCRIPTION["Standard Notes"]="End-to-end encrypted note-taking app with cross-platform sync and extensible editors."
 UTILITY_DESCRIPTION["WPS Office"]="Microsoft Office-compatible office suite with a familiar interface and polished formatting."
 UTILITY_DESCRIPTION["WinApps"]="Runs Windows applications (Office, Adobe, and anything else installed in Windows) as individual windows on the Linux desktop, via a Windows VM and FreeRDP RemoteApp. Installs the prerequisites — FreeRDP 3, dialog, netcat, libnotify — clones the source to ~/.local/bin/winapps-src, links 'winapps-setup', and writes a 0600 config template to ~/.config/winapps/winapps.conf. Then offers to create the Windows VM for you from upstream's compose file via Docker or Podman (Windows 11 Pro, 4 GB RAM, 4 cores, 64 GB disk, ~8 GB download; you can edit the compose file first, and declining is safe). Requires KVM. Finish by running 'winapps-setup --user' once Windows has booted. Windows itself is licensed separately — it installs and runs unactivated, activation needs your own Retail/Volume key, and RemoteApp needs Pro or better, not Home. Uninstall never deletes the VM or its disk. Upstream publishes no releases, so the version shown is the commit date and hash."
+UTILITY_DESCRIPTION["WinBoat"]="Runs Windows applications (Office, Adobe, and anything else installed in Windows) as individual windows on the Linux desktop, from a graphical app that sets up and manages the Windows VM for you. Windows runs in a Docker or Podman container (Windows 11, 4 GB RAM, 4 cores, 64 GB disk by default) and is shown through FreeRDP RemoteApp. Installed from WinBoat's own GitHub release (SHA-256 checked) with the distro package tool, with FreeRDP 3; x86_64 only, on Fedora, Debian and Ubuntu. Needs Docker with Compose v2 or Podman 4+ with podman-compose (both are in this menu), and KVM. Open WinBoat from the menu afterwards; its first-run window sets up Windows. WinBoat is still in beta, and Windows itself is licensed separately. Uninstall keeps the Windows container, its disk and your WinBoat settings."
 
 # System Tools
 UTILITY_DESCRIPTION["Mainline"]="Ubuntu mainline-kernel installer (the cappelikan/bkw777 fork of ukuu) — a GTK GUI (mainline-gtk) plus 'mainline' CLI that downloads, installs, lists, and removes mainline kernels from kernel.ubuntu.com. Debian/Ubuntu family only: installed from ppa:cappelikan/ppa where add-apt-repository is available, otherwise from the latest upstream .deb. Warns and stops on Arch/Fedora/openSUSE."
@@ -1674,7 +1680,8 @@ mark_upstream_binary \
     "k3s=/usr/local/bin/k3s-uninstall.sh" \
     "Ollama=/usr/local/lib/ollama" \
     "Kopia=/usr/local/bin/kopia" \
-    "krdpc=/usr/bin/krdpc"
+    "krdpc=/usr/bin/krdpc" \
+    "WinBoat=/usr/bin/winboat"
 
 # Where the current upstream version can be read for those installs. Registered
 # only for the ones with a cheap, stable version endpoint: these lookups gate
@@ -1700,7 +1707,8 @@ mark_upstream_latest \
     "k3s=_k3s_latest_version" \
     "Ollama=_ollama_latest_version" \
     "Kopia=_kopia_latest_version" \
-    "krdpc=_krdpc_latest_version"
+    "krdpc=_krdpc_latest_version" \
+    "WinBoat=_winboat_latest_version"
 
 # Utilities whose own run is a complete system upgrade, so the pre-flight package
 # refresh must not upgrade ahead of them -- see mark_full_upgrade in utilities.sh.

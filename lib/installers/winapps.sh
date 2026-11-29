@@ -30,17 +30,6 @@ _WINAPPS_BACKEND=""
 _WINAPPS_RDP_PORT=3389
 _WINAPPS_WEB_PORT=8006
 
-# Install FreeRDP 3 from Flathub. Used on releases whose repositories still
-# only carry FreeRDP 2, which WinApps refuses to run against.
-_winapps_freerdp_flatpak() {
-    ensure_flatpak || return 1
-    sudo flatpak install -y flathub com.freerdp.FreeRDP || return 1
-    # WinApps hands FreeRDP host paths for the shared home drive, so the
-    # sandbox needs to see $HOME.
-    flatpak override --user --filesystem=home com.freerdp.FreeRDP 2>/dev/null || \
-        sudo flatpak override --filesystem=home com.freerdp.FreeRDP 2>/dev/null || return 1
-}
-
 # Find a usable compose front-end. Docker ships v2 as a plugin ('docker
 # compose') but older systems still have standalone 'docker-compose', and
 # Podman offers both shapes too.
@@ -366,48 +355,35 @@ install_winapps() {
     case "$DISTRO_FAMILY" in
         debian)
             pkg_install curl dialog git iproute2 libnotify-bin netcat-openbsd || return 1
-            # freerdp3-x11 only exists on Debian 13+ / Ubuntu 24.04+; older
-            # releases ship FreeRDP 2 under the freerdp2-x11 name, which is
-            # not usable here.
-            if apt-cache show freerdp3-x11 &>/dev/null; then
-                pkg_install freerdp3-x11 || return 1
-            else
-                warn "freerdp3-x11 is not in this release's repositories — installing FreeRDP 3 from Flathub instead."
-                _winapps_freerdp_flatpak || {
-                    error "Could not provide FreeRDP 3, which WinApps requires."
-                    return 1
-                }
-            fi
             ;;
         fedora)
-            pkg_install curl dialog git iproute libnotify nmap-ncat freerdp || return 1
+            pkg_install curl dialog git iproute libnotify nmap-ncat || return 1
             ;;
         rhel)
-            # freerdp and nmap-ncat come from EPEL on RHEL/Rocky/Alma/CentOS.
+            # nmap-ncat comes from EPEL on RHEL/Rocky/Alma/CentOS.
             pkg_install epel-release 2>/dev/null || true
-            pkg_install curl dialog git iproute libnotify nmap-ncat freerdp || return 1
+            pkg_install curl dialog git iproute libnotify nmap-ncat || return 1
             ;;
         arch)
-            pkg_install --needed curl dialog git iproute2 libnotify openbsd-netcat freerdp || return 1
+            pkg_install --needed curl dialog git iproute2 libnotify openbsd-netcat || return 1
             ;;
         suse)
-            pkg_install curl dialog git iproute2 libnotify-tools netcat-openbsd freerdp || return 1
+            pkg_install curl dialog git iproute2 libnotify-tools netcat-openbsd || return 1
             ;;
         *)
             error "Unsupported distribution for WinApps."
             return 1
             ;;
     esac
+    ensure_freerdp3 || {
+        error "Could not provide FreeRDP 3, which WinApps requires."
+        return 1
+    }
 
-    # Confirm what actually landed: distributions differ on whether the v3
-    # binary is called xfreerdp or xfreerdp3, and a v2 binary silently
-    # satisfies the package install on some releases.
-    local _rdp_cmd="" _rdp_major=""
-    for _rdp_cmd in xfreerdp3 xfreerdp; do
-        command -v "$_rdp_cmd" &>/dev/null || continue
-        _rdp_major=$("$_rdp_cmd" --version 2>/dev/null | grep -oP '[0-9]+' | head -1)
-        [[ -n "$_rdp_major" ]] && break
-    done
+    # Confirm what actually landed: a v2 binary silently satisfies the package
+    # install on some releases.
+    local _rdp_major=""
+    _rdp_major=$(freerdp_major_version)
     if [[ -n "$_rdp_major" && "$_rdp_major" -lt 3 ]]; then
         warn "FreeRDP $_rdp_major found — WinApps needs version 3. Install it from Flathub, or set FREERDP_COMMAND in the config."
     fi

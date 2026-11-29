@@ -461,6 +461,60 @@ ensure_epel() {
     enable_crb
 }
 
+# --- FreeRDP 3 ---------------------------------------------------------------
+# WinApps and WinBoat both show Windows applications through FreeRDP's RemoteApp
+# and both refuse FreeRDP 2. This is the one place that installs it; do not add
+# another copy.
+
+# Install FreeRDP 3 from Flathub, for releases whose repositories still carry
+# only FreeRDP 2.
+freerdp_flatpak_install() {
+    ensure_flatpak || return 1
+    sudo flatpak install -y flathub com.freerdp.FreeRDP || return 1
+    # The apps hand FreeRDP host paths for the shared home drive, so the sandbox
+    # needs to see $HOME.
+    flatpak override --user --filesystem=home com.freerdp.FreeRDP 2>/dev/null || \
+        sudo flatpak override --filesystem=home com.freerdp.FreeRDP 2>/dev/null || return 1
+}
+
+# Major version of the FreeRDP on PATH (xfreerdp3 or xfreerdp), or nothing. The
+# v3 binary is called xfreerdp3 on some distributions and xfreerdp on others,
+# and a v2 binary can satisfy a package install, so the version is read from the
+# program rather than assumed from the package name.
+freerdp_major_version() {
+    local cmd major
+    for cmd in xfreerdp3 xfreerdp; do
+        command -v "$cmd" &>/dev/null || continue
+        major=$("$cmd" --version 2>/dev/null | grep -oP '[0-9]+' | head -1)
+        [[ -n "$major" ]] && { printf '%s\n' "$major"; return 0; }
+    done
+    return 1
+}
+
+# Install FreeRDP 3 with the distribution's package manager. freerdp3-x11 only
+# exists on Debian 13+ / Ubuntu 24.04+; older releases ship it as FreeRDP 2
+# (freerdp2-x11, not usable here), so Flathub is the fallback there. On
+# RHEL-family systems freerdp comes from EPEL.
+ensure_freerdp3() {
+    case "$DISTRO_FAMILY" in
+        debian)
+            if apt-cache show freerdp3-x11 &>/dev/null; then
+                pkg_install freerdp3-x11 || return 1
+            else
+                warn "freerdp3-x11 is not in this release's repositories — installing FreeRDP 3 from Flathub instead."
+                freerdp_flatpak_install || return 1
+            fi
+            ;;
+        fedora|suse) pkg_install freerdp || return 1 ;;
+        rhel)        ensure_epel; pkg_install freerdp || return 1 ;;
+        arch)        pkg_install --needed freerdp || return 1 ;;
+        *)
+            error "No FreeRDP 3 package known for ${DISTRO_NAME:-this system}."
+            return 1
+            ;;
+    esac
+}
+
 # Install a Flathub app system-wide, adding flatpak and the flathub remote first.
 # sudo, not a bare flatpak: ensure_flatpak adds flathub as a SYSTEM remote (see
 # the note in flatpak_or_aur in aur.sh).
