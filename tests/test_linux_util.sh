@@ -2209,6 +2209,88 @@ test_winapps_settle_port_noop_when_free
 test_winapps_settle_port_moves_when_busy
 
 # ============================================================================
+# Test: WinApps VM resources (RAM, CPU, disk) in compose.yaml
+# ============================================================================
+echo ""
+echo "=== WinApps VM Resource Tests ==="
+
+_winapps_test_compose_resources() {
+    cat >"$1" <<'COMPOSE_EOF'
+    environment:
+      VERSION: "11"
+      RAM_SIZE: "4G" # RAM allocated to the Windows VM.
+      CPU_CORES: "4" # CPU cores allocated to the Windows VM.
+      DISK_SIZE: "64G" # Size of the primary hard disk.
+      # DISK2_SIZE: "32G" # Uncomment to add an additional hard disk.
+COMPOSE_EOF
+}
+
+test_winapps_set_compose_value_keeps_comment() {
+    local _f; _f=$(mktemp); _winapps_test_compose_resources "$_f"
+    _winapps_set_compose_value "$_f" RAM_SIZE 16G
+    assert_eq "16G" "$(_winapps_compose_value "$_f" RAM_SIZE)" "_winapps_set_compose_value writes the RAM size"
+    assert_contains "$(<"$_f")" 'RAM_SIZE: "16G" # RAM allocated to the Windows VM.' "the trailing comment survives"
+    assert_contains "$(<"$_f")" '# DISK2_SIZE: "32G"' "commented-out lines are not touched"
+    assert_eq "4" "$(_winapps_compose_value "$_f" CPU_CORES)" "other settings are not touched"
+    rm -f "$_f"
+}
+
+test_winapps_normalise_size() {
+    assert_eq "8G"   "$(_winapps_normalise_size RAM_SIZE 8)"     "RAM '8' becomes 8G"
+    assert_eq "8G"   "$(_winapps_normalise_size RAM_SIZE 8g)"    "RAM '8g' becomes 8G"
+    assert_eq ""     "$(_winapps_normalise_size RAM_SIZE abc)"   "RAM rejects text"
+    assert_eq ""     "$(_winapps_normalise_size RAM_SIZE 0)"     "RAM rejects zero"
+    assert_eq "128G" "$(_winapps_normalise_size DISK_SIZE 128)"  "disk '128' becomes 128G"
+    assert_eq "1T"   "$(_winapps_normalise_size DISK_SIZE 1t)"   "disk accepts terabytes"
+    assert_eq "6"    "$(_winapps_normalise_size CPU_CORES 6)"    "cores accept a whole number"
+    assert_eq ""     "$(_winapps_normalise_size CPU_CORES 2G)"   "cores reject a size suffix"
+}
+
+# Runs _winapps_choose_resources on a pseudo-terminal (it reads /dev/tty) with
+# the given typed answers, against a fresh compose file in $_WINAPPS_TEST_DIR.
+_winapps_test_choose() {
+    local _input="$1" _driver
+    _driver=$(mktemp)
+    cat > "$_driver" <<DRIVER_EOF
+source '${SCRIPT_DIR}/lib/installers/winapps.sh'
+_WINAPPS_SRC='${_WINAPPS_TEST_DIR}'
+info() { echo "INFO: \$*"; }; warn() { echo "WARN: \$*"; }
+_winapps_choose_resources
+DRIVER_EOF
+    { sleep 0.5; printf '%b' "$_input"; } | timeout -k 2 10 script -qefc "bash '$_driver'" /dev/null 2>/dev/null | tr -d '\r'
+    rm -f "$_driver"
+}
+
+test_winapps_choose_resources_changes_values() {
+    if ! command -v script &>/dev/null; then _skip "WinApps VM resources prompt (no util-linux script)"; return; fi
+    _WINAPPS_TEST_DIR=$(mktemp -d); _winapps_test_compose_resources "$_WINAPPS_TEST_DIR/compose.yaml"
+    local _out
+    # Change, RAM 8, cores 'x' (rejected) then 6, disk Enter (keep).
+    _out=$(_winapps_test_choose 'c\n8\nx\n6\n\n')
+    assert_eq "8G"  "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" RAM_SIZE)"  "chosen RAM is written"
+    assert_eq "6"   "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" CPU_CORES)" "a rejected answer is asked again"
+    assert_eq "64G" "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" DISK_SIZE)" "Enter keeps the disk size"
+    assert_contains "$_out" "is not valid here" "a bad answer is explained"
+    rm -rf "$_WINAPPS_TEST_DIR"
+}
+
+test_winapps_choose_resources_keeps_defaults() {
+    if ! command -v script &>/dev/null; then _skip "WinApps VM resources defaults (no util-linux script)"; return; fi
+    _WINAPPS_TEST_DIR=$(mktemp -d); _winapps_test_compose_resources "$_WINAPPS_TEST_DIR/compose.yaml"
+    local _before _out
+    _before=$(<"$_WINAPPS_TEST_DIR/compose.yaml")
+    _out=$(_winapps_test_choose '\n')
+    assert_eq "$_before" "$(<"$_WINAPPS_TEST_DIR/compose.yaml")" "Enter keeps the defaults and leaves the file alone"
+    assert_contains "$_out" "4G RAM, 4 CPU cores and a 64G disk" "the current values are shown"
+    rm -rf "$_WINAPPS_TEST_DIR"
+}
+
+test_winapps_set_compose_value_keeps_comment
+test_winapps_normalise_size
+test_winapps_choose_resources_changes_values
+test_winapps_choose_resources_keeps_defaults
+
+# ============================================================================
 # Test: WinApps credential sync (compose.yaml -> winapps.conf)
 # ============================================================================
 echo ""

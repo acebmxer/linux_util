@@ -23,6 +23,15 @@ when a release is cut.
   it warns when either is missing and points to the Docker and Podman entries.
   Uninstall removes the program only and keeps the Windows container, its disk
   and your WinBoat settings.
+- **WinApps asks how much RAM, how many CPU cores and how big a disk the Windows
+  VM gets** (#125). Before it offers to create the VM, the installer shows the
+  current values from `compose.yaml` (upstream's defaults are 4 GB, 4 cores and
+  64 GB, next to this computer's own RAM and core count) and asks whether to
+  keep them. Choosing to change them asks for each in turn (Enter keeps a
+  value, a bad answer is asked again) and writes them into `compose.yaml`. The
+  disk size cannot be shrunk once Windows is installed. With no terminal, or
+  `WINAPPS_DEPLOY_VM` set, nothing is asked and the values in `compose.yaml` are
+  used as they are.
 - **WinApps and WinBoat ask which monitors to use.** On a computer with more than
   one screen, the installer asks how many monitors are attached and their numbers
   from left to right (for example `1,0`; FreeRDP's own list of them is shown

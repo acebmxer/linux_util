@@ -335,6 +335,76 @@ _winapps_sync_credentials() {
     done
 }
 
+# Write one 'KEY: "value"' setting in upstream's compose file, keeping the
+# trailing comment. Commented-out example lines are left alone.
+_winapps_set_compose_value() {
+    local _file="$1" _key="$2" _value="$3"
+    sed -i -E "/^[[:space:]]*#/! s%^([[:space:]]*${_key}:[[:space:]]*)\"[^\"]*\"%\1\"${_value}\"%" "$_file" || return 1
+    [[ "$(_winapps_compose_value "$_file" "$_key")" == "$_value" ]]
+}
+
+# Turn a typed answer into a compose value: RAM '8' or '8g' -> 8G, disk '128'
+# -> 128G ('t' also allowed), cores must be a whole number. Prints nothing and
+# fails when the answer is not usable.
+_winapps_normalise_size() {
+    local _kind="$1" _in="${2^^}"
+    case "$_kind" in
+        RAM_SIZE)   [[ "$_in" =~ ^([1-9][0-9]*)[G]?$ ]] && printf '%sG' "${BASH_REMATCH[1]}" ;;
+        DISK_SIZE)  [[ "$_in" =~ ^([1-9][0-9]*)([GT]?)$ ]] && printf '%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:-G}" ;;
+        CPU_CORES)  [[ "$_in" =~ ^[1-9][0-9]*$ ]] && printf '%s' "$_in" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Ask for one resource, showing the current value; Enter keeps it.
+_winapps_ask_resource() {
+    local _file="$1" _key="$2" _label="$3" _hint="$4"
+    local _cur _ans _new
+    _cur=$(_winapps_compose_value "$_file" "$_key")
+    while true; do
+        read -rp "$_label [$_cur] ($_hint): " _ans < /dev/tty
+        [[ -z "$_ans" ]] && return 0
+        if _new=$(_winapps_normalise_size "$_key" "$_ans") && [[ -n "$_new" ]]; then
+            _winapps_set_compose_value "$_file" "$_key" "$_new" || {
+                warn "Could not update $_key in $_file — edit it by hand."
+                return 0
+            }
+            return 0
+        fi
+        warn "'$_ans' is not valid here — $_hint."
+    done
+}
+
+# Show the VM's RAM, CPU and disk from the compose file and let the user keep
+# or change them before the VM is created. Does nothing if the file no longer
+# has the three settings (upstream restructured it).
+_winapps_choose_resources() {
+    local _file="$_WINAPPS_SRC/compose.yaml" _ram _cpu _disk _ans=""
+    _ram=$(_winapps_compose_value "$_file" RAM_SIZE)
+    _cpu=$(_winapps_compose_value "$_file" CPU_CORES)
+    _disk=$(_winapps_compose_value "$_file" DISK_SIZE)
+    if [[ -z "$_ram" || -z "$_cpu" || -z "$_disk" ]]; then
+        info "Could not read the VM's RAM, CPU and disk settings from compose.yaml — edit it by hand to change them."
+        return 0
+    fi
+
+    local _host_ram="" _host_cpu=""
+    _host_cpu=$(nproc 2>/dev/null)
+    _host_ram=$(awk '/^MemTotal:/ { printf "%d", $2 / 1048576 + 0.5 }' /proc/meminfo 2>/dev/null)
+
+    info "The VM is set to $_ram RAM, $_cpu CPU cores and a $_disk disk (this machine has ${_host_ram:-?} GB RAM and ${_host_cpu:-?} cores)."
+    read -rp "Keep these? [Y/n, or 'c' to change]: " _ans < /dev/tty
+    case "${_ans,,}" in
+        n*|c*) ;;
+        *) return 0 ;;
+    esac
+
+    _winapps_ask_resource "$_file" RAM_SIZE  "RAM"       "whole GB, e.g. 8"
+    _winapps_ask_resource "$_file" CPU_CORES "CPU cores" "whole number, e.g. 4"
+    _winapps_ask_resource "$_file" DISK_SIZE "Disk size" "whole GB, e.g. 128; can't be shrunk once Windows is installed"
+    info "Now $(_winapps_compose_value "$_file" RAM_SIZE) RAM, $(_winapps_compose_value "$_file" CPU_CORES) CPU cores, $(_winapps_compose_value "$_file" DISK_SIZE) disk."
+}
+
 # Offer to create the VM. Declining is always safe — the closing instructions
 # print the command to run later.
 _winapps_offer_vm() {
@@ -350,10 +420,11 @@ _winapps_offer_vm() {
 
     echo ""
     info "WinApps needs a Windows VM. One can be created now from $_WINAPPS_SRC/compose.yaml"
-    info "Defaults: Windows 11 Pro, 4 GB RAM, 4 CPU cores, 64 GB disk (~8 GB download)."
+    info "Windows 11 Pro, ~8 GB download. Upstream's defaults are 4 GB RAM, 4 CPU cores and a 64 GB disk."
     info "You must supply your own Windows license; it runs unactivated until you do."
 
     local _ans=""
+    _winapps_choose_resources
     read -rp "Create the Windows VM now? [y/N, or 'e' to edit compose.yaml first]: " _ans < /dev/tty
     case "${_ans,,}" in
         e*)
