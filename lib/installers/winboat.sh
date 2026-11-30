@@ -63,6 +63,78 @@ _winboat_prerequisite_hints() {
     fi
 }
 
+# WinBoat's own settings file. It writes the file itself on first start and
+# fills in any key that is missing, so a file holding only the keys set here is
+# valid.
+_WINBOAT_CONFIG="$HOME/.winboat/winboat.config.json"
+
+# Put "/monitors:$1" into WinBoat's FreeRDP arguments and switch its
+# Multi-Monitor Support from None to Span, leaving a mode already chosen alone.
+# $2 is how WinBoat stores that mode: "number" (0 none, 1 MultiMon, 2 Span, as
+# in 0.9.x) or "string". An existing file keeps its own style. A file that is
+# not valid JSON is never overwritten.
+_winboat_write_monitors() {
+    command -v python3 &>/dev/null || return 1
+    mkdir -p "${_WINBOAT_CONFIG%/*}" || return 1
+    python3 -I - "$_WINBOAT_CONFIG" "$1" "$2" <<'WINBOAT_PY_EOF'
+import json, os, sys, tempfile
+
+path, monitors, style = sys.argv[1:4]
+cfg = {}
+if os.path.exists(path):
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    if not isinstance(cfg, dict):
+        sys.exit(1)
+
+args = cfg.get("rdpArgs")
+if not isinstance(args, list):
+    args = []
+args.append({"newArg": "/monitors:" + monitors, "isReplacement": False})
+cfg["rdpArgs"] = args
+
+mode = cfg.get("multiMonitor")
+if mode in (None, 0, "None"):
+    if isinstance(mode, int) and not isinstance(mode, bool):
+        style = "number"
+    elif isinstance(mode, str):
+        style = "string"
+    cfg["multiMonitor"] = 2 if style == "number" else "Span"
+
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".winboat-config-")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=4)
+    if os.path.exists(path):
+        os.chmod(tmp, os.stat(path).st_mode & 0o777)
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+WINBOAT_PY_EOF
+}
+
+# Ask which monitors to use and write the answer into WinBoat's settings, where
+# its Settings page shows it under FreeRDP Arguments. Skipped when an argument
+# naming monitors is already there, so a re-run never asks again or doubles it.
+_winboat_configure_monitors() {
+    if [[ -f "$_WINBOAT_CONFIG" ]] && grep -Eq '"newArg"[[:space:]]*:[[:space:]]*"/monitors:' "$_WINBOAT_CONFIG"; then
+        info "WinBoat's FreeRDP arguments already name monitors — keeping them."
+        return 0
+    fi
+    prompt_rdp_monitors
+    [[ -n "$_RDP_MONITOR_LIST" ]] || return 0
+
+    local style=string
+    [[ "$(get_version_winboat)" == 0.9.* ]] && style=number
+    if _winboat_write_monitors "$_RDP_MONITOR_LIST" "$style"; then
+        info "Set /monitors:$_RDP_MONITOR_LIST and Span in $_WINBOAT_CONFIG."
+        info "Restart WinBoat if it is open. In its Settings, FreeRDP Arguments shows once Advanced features is on."
+    else
+        warn "Could not edit $_WINBOAT_CONFIG — in WinBoat's Settings, add the FreeRDP argument /monitors:$_RDP_MONITOR_LIST and set Multi-Monitor Support to Span."
+    fi
+}
+
 install_winboat() {
     info "Installing WinBoat..."
     ensure_tools
@@ -77,6 +149,7 @@ install_winboat() {
     fi
     _winboat_install_release || return 1
     _winboat_prerequisite_hints
+    _winboat_configure_monitors
     info "WinBoat installed."
     info "Open WinBoat from the application menu; its first-run window sets up Windows."
 }

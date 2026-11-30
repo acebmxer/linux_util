@@ -2287,6 +2287,132 @@ test_winapps_sync_replaces_placeholders
 test_winapps_sync_keeps_user_values
 
 # ============================================================================
+# Test: monitor order prompt (WinApps RDP_FLAGS, WinBoat settings file)
+# ============================================================================
+echo ""
+echo "=== Monitor Order Tests ==="
+
+source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+
+test_rdp_monitor_list_valid_checks_count_and_repeats() {
+    assert_true "a list of the asked-for count is valid" _rdp_monitor_list_valid "1,0" 2
+    assert_true "one monitor is a valid list of one" _rdp_monitor_list_valid "0" 1
+    _rdp_monitor_list_valid "1,1" 2 && _fail "a repeated monitor is refused" || _pass "a repeated monitor is refused"
+    _rdp_monitor_list_valid "1" 2 && _fail "too few monitors are refused" || _pass "too few monitors are refused"
+    _rdp_monitor_list_valid "1,0,2" 2 && _fail "too many monitors are refused" || _pass "too many monitors are refused"
+    _rdp_monitor_list_valid "a,b" 2 && _fail "non-numbers are refused" || _pass "non-numbers are refused"
+    _rdp_monitor_list_valid "1,,0" 3 && _fail "an empty entry is refused" || _pass "an empty entry is refused"
+}
+
+test_prompt_rdp_monitors_preset() {
+    local out
+    out=$(RDP_MONITORS="1,0" prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "1,0" "$out" "RDP_MONITORS answers the monitor prompt in advance"
+    out=$(RDP_MONITORS="none" prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "RDP_MONITORS=none sets nothing"
+    out=$(RDP_MONITORS="1,1" prompt_rdp_monitors >/dev/null 2>&1; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "an invalid RDP_MONITORS is ignored"
+    out=$(unset RDP_MONITORS; CFG_AUTO_CONFIRM=true prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "auto_confirm never stops to ask about monitors"
+}
+
+_winapps_test_monitor_conf() {
+    cat >"$1" <<CONF_EOF
+RDP_USER="u"
+RDP_FLAGS="${2:-/cert:tofu /sound /microphone +home-drive}"
+DEBUG="true"
+CONF_EOF
+}
+
+test_winapps_monitors_added_once() {
+    local _conf="${LOG_DIR}/monitor_conf"
+    _winapps_test_monitor_conf "$_conf"
+    (
+        _WINAPPS_CONF="$_conf"
+        RDP_MONITORS="1,0" _winapps_configure_monitors >/dev/null
+        RDP_MONITORS="0,2" _winapps_configure_monitors >/dev/null
+    )
+    # grep -F: assert_contains reads '+' as a pattern character.
+    assert_eq "1" "$(grep -cF 'RDP_FLAGS="/cert:tofu /sound /microphone +home-drive +span /monitors:1,0"' "$_conf")" \
+        "WinApps monitors are appended to RDP_FLAGS with +span"
+    assert_eq "1" "$(grep -c '/monitors:' "$_conf")" "a second run does not add monitors again"
+    assert_contains "$(<"$_conf")" 'DEBUG="true"' "the other settings are untouched"
+}
+
+test_winapps_monitors_keep_existing_span() {
+    local _conf="${LOG_DIR}/monitor_conf_span"
+    _winapps_test_monitor_conf "$_conf" "/cert:tofu +span"
+    (
+        _WINAPPS_CONF="$_conf"
+        RDP_MONITORS="1,0" _winapps_configure_monitors >/dev/null
+    )
+    assert_eq "1" "$(grep -cF 'RDP_FLAGS="/cert:tofu +span /monitors:1,0"' "$_conf")" \
+        "an RDP_FLAGS that already has +span does not get a second one"
+}
+
+test_winboat_monitors_new_file() {
+    command -v python3 &>/dev/null || { _skip "python3 missing — WinBoat settings write not tested"; return; }
+    local _dir="${LOG_DIR}/winboat_new" _out
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/.winboat/winboat.config.json"
+        _winboat_write_monitors "1,0" number >/dev/null && python3 -I -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(c["rdpArgs"][0]["newArg"], c["rdpArgs"][0]["isReplacement"], c["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "/monitors:1,0 False 2" "$_out" "a new WinBoat file gets the monitors and Span (number style)"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/.winboat/string.json"
+        _winboat_write_monitors "1,0" string >/dev/null && python3 -I -c '
+import json, sys
+print(json.load(open(sys.argv[1]))["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "Span" "$_out" "a new WinBoat file gets Span as text in string style"
+}
+
+test_winboat_monitors_existing_file() {
+    command -v python3 &>/dev/null || { _skip "python3 missing — WinBoat settings write not tested"; return; }
+    local _dir="${LOG_DIR}/winboat_old" _out
+    mkdir -p "$_dir"
+    cat >"$_dir/none.json" <<'JSON_EOF'
+{"scale": 100, "multiMonitor": 0, "rdpArgs": [{"newArg": "/sec:tls", "isReplacement": false}]}
+JSON_EOF
+    cat >"$_dir/multimon.json" <<'JSON_EOF'
+{"multiMonitor": 1, "rdpArgs": []}
+JSON_EOF
+    printf '{ not json' >"$_dir/broken.json"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/none.json"
+        _winboat_write_monitors "1,0" string >/dev/null && python3 -I -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(c["scale"], c["multiMonitor"], [a["newArg"] for a in c["rdpArgs"]])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "100 2 ['/sec:tls', '/monitors:1,0']" "$_out" \
+        "an existing WinBoat file keeps its settings and arguments, and its number style"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/multimon.json"
+        _winboat_write_monitors "1,0" number >/dev/null && python3 -I -c '
+import json, sys
+print(json.load(open(sys.argv[1]))["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "1" "$_out" "a monitor mode already chosen in WinBoat is left alone"
+    (
+        _WINBOAT_CONFIG="$_dir/broken.json"
+        _winboat_write_monitors "1,0" number >/dev/null 2>&1
+    ) && _fail "a broken WinBoat file is refused" || _pass "a broken WinBoat file is refused"
+    assert_eq "{ not json" "$(<"$_dir/broken.json")" "a broken WinBoat file is not overwritten"
+}
+
+test_rdp_monitor_list_valid_checks_count_and_repeats
+test_prompt_rdp_monitors_preset
+test_winapps_monitors_added_once
+test_winapps_monitors_keep_existing_span
+test_winboat_monitors_new_file
+test_winboat_monitors_existing_file
+
+# ============================================================================
 # Test: WinApps launcher filtering during detection
 # ============================================================================
 echo ""

@@ -51,11 +51,32 @@ _winapps_resolve_compose() {
     return 0
 }
 
-# Can we actually ask the user something? /dev/tty exists and looks readable
-# even in a session with no controlling terminal, where opening it fails — so
-# open it rather than testing the device node.
+# Can we actually ask the user something? See _have_tty in _shared.sh.
 _winapps_have_tty() {
-    { : < /dev/tty; } 2>/dev/null
+    _have_tty
+}
+
+# Ask which monitors to use and add them to RDP_FLAGS in the config. FreeRDP
+# only publishes a RemoteApp session on one monitor unless '+span' and the
+# monitor numbers are given. Skipped when the flags already name monitors, so
+# a re-run never asks again or doubles the setting.
+_winapps_configure_monitors() {
+    [[ -f "$_WINAPPS_CONF" ]] || return 0
+    if grep -Eq '^RDP_FLAGS=.*/monitors:' "$_WINAPPS_CONF"; then
+        info "RDP_FLAGS in $_WINAPPS_CONF already names monitors — keeping them."
+        return 0
+    fi
+    prompt_rdp_monitors
+    [[ -n "$_RDP_MONITOR_LIST" ]] || return 0
+
+    local _add="/monitors:$_RDP_MONITOR_LIST"
+    grep -Eq '^RDP_FLAGS=.*\+span' "$_WINAPPS_CONF" || _add="+span $_add"
+    if sed -i -E "s|^(RDP_FLAGS=\".*)\"[[:space:]]*\$|\1 ${_add}\"|" "$_WINAPPS_CONF" && \
+       grep -Fq "/monitors:$_RDP_MONITOR_LIST" "$_WINAPPS_CONF"; then
+        info "Added '$_add' to RDP_FLAGS in $_WINAPPS_CONF."
+    else
+        warn "Could not edit RDP_FLAGS in $_WINAPPS_CONF — add '$_add' to it by hand."
+    fi
 }
 
 # Is anything already listening on this host TCP port? 'ss' ships in the
@@ -496,6 +517,8 @@ WINAPPS_CONF_EOF
         chmod 600 "$_WINAPPS_CONF"
         info "Wrote a configuration template to $_WINAPPS_CONF (mode 600)."
     fi
+
+    _winapps_configure_monitors
 
     # WinApps is a client — it cannot do anything without a Windows VM behind it.
     if ! command -v docker &>/dev/null && ! command -v podman &>/dev/null && ! command -v virsh &>/dev/null; then

@@ -47,6 +47,94 @@ _repair_gate() {
     return 1
 }
 
+# Can we actually ask the user something? /dev/tty exists and looks readable in
+# a session with no controlling terminal, where opening it fails -- so open it
+# rather than testing the device node.
+_have_tty() {
+    { : < /dev/tty; } 2>/dev/null
+}
+
+# Monitors as FreeRDP numbers them, with their sizes and positions. Prints
+# nothing and fails when FreeRDP is missing or there is no screen to ask.
+_rdp_list_monitors() {
+    local cmd out
+    for cmd in xfreerdp3 xfreerdp; do
+        command -v "$cmd" &>/dev/null || continue
+        out=$(timeout 10 "$cmd" /list:monitor 2>/dev/null) || continue
+        [[ -n "$out" ]] || continue
+        printf '%s\n' "$out"
+        return 0
+    done
+    return 1
+}
+
+# Is $1 a list of exactly $2 different monitor numbers, such as "1,0"?
+_rdp_monitor_list_valid() {
+    local list="$1" want="$2" n
+    local -a nums seen=()
+    [[ "$list" =~ ^[0-9]+(,[0-9]+)*$ ]] || return 1
+    IFS=',' read -ra nums <<<"$list"
+    (( ${#nums[@]} == want )) || return 1
+    for n in "${nums[@]}"; do
+        [[ -n "${seen[$n]:-}" ]] && return 1
+        seen[$n]=1
+    done
+    return 0
+}
+
+# Ask how many monitors Windows applications should use and in which order, for
+# WinApps and WinBoat (both pass the answer to FreeRDP as /monitors:LIST).
+# Sets _RDP_MONITOR_LIST to the answer ("1,0"); it stays empty for one monitor,
+# no answer, no terminal, or auto_confirm. RDP_MONITORS in the environment
+# answers in advance for unattended runs: a list such as "1,0", or "none".
+# Never fails -- one monitor is how both tools behave without the setting.
+_RDP_MONITOR_LIST=""
+prompt_rdp_monitors() {
+    _RDP_MONITOR_LIST=""
+    local preset="${RDP_MONITORS:-}"
+    if [[ -n "$preset" ]]; then
+        [[ "${preset,,}" == "none" ]] && return 0
+        if _rdp_monitor_list_valid "$preset" "$(awk -F, '{print NF}' <<<"$preset")"; then
+            _RDP_MONITOR_LIST="$preset"
+        else
+            warn "RDP_MONITORS='$preset' is not a list of different monitor numbers such as 1,0 -- ignoring it."
+        fi
+        return 0
+    fi
+    [[ "${CFG_AUTO_CONFIRM:-false}" == "true" ]] && return 0
+    _have_tty || return 0
+
+    local count="" list="" tries
+    echo ""
+    info "Windows applications open on one monitor unless you say which ones to use."
+    if _rdp_list_monitors; then
+        info "FreeRDP numbers your monitors as listed above."
+    fi
+    for (( tries = 0; tries < 3; tries++ )); do
+        read -rp "How many monitors are attached? [1]: " count < /dev/tty
+        count="${count:-1}"
+        [[ "$count" =~ ^[1-9][0-9]?$ ]] && break
+        warn "Enter a number such as 1 or 2."
+        count=""
+    done
+    if [[ -z "$count" || "$count" == 1 ]]; then
+        info "Using one monitor -- nothing to set."
+        return 0
+    fi
+    for (( tries = 0; tries < 3; tries++ )); do
+        read -rp "Monitor numbers, left to right, separated by commas (for example 1,0) [skip]: " list < /dev/tty
+        list="${list// /}"
+        [[ -n "$list" ]] || break
+        if _rdp_monitor_list_valid "$list" "$count"; then
+            _RDP_MONITOR_LIST="$list"
+            return 0
+        fi
+        warn "Enter exactly $count different monitor numbers, such as 1,0."
+    done
+    info "No monitor order given -- nothing set."
+    return 0
+}
+
 # WSL 2 kernels carry a "-microsoft-standard-WSL2" release suffix. /proc/version
 # is read rather than $WSL_DISTRO_NAME, which sudo strips from the environment.
 # Usage: _is_wsl2 [version_file]   (defaults to /proc/version)

@@ -23,11 +23,24 @@ when a release is cut.
   it warns when either is missing and points to the Docker and Podman entries.
   Uninstall removes the program only and keeps the Windows container, its disk
   and your WinBoat settings.
+- **WinApps and WinBoat ask which monitors to use.** On a computer with more than
+  one screen, the installer asks how many monitors are attached and their numbers
+  from left to right (for example `1,0`; FreeRDP's own list of them is shown
+  above the question when it can be read). WinApps gets `+span /monitors:1,0`
+  added to `RDP_FLAGS` in `~/.config/winapps/winapps.conf`. WinBoat gets the
+  `/monitors:1,0` FreeRDP argument and Multi-Monitor Support set to Span in
+  `~/.winboat/winboat.config.json`, where its Settings page shows them (a mode
+  you already chose there is kept; the file is written with python3, and without
+  it you are told what to enter in WinBoat's Settings). With one monitor, no
+  terminal or `auto_confirm=true` nothing is asked or changed, and a setting that
+  is already there is kept. Set `RDP_MONITORS=1,0` (or `none`) to answer ahead of
+  time.
 
 ### Changed
 
 - WinApps and WinBoat now share one FreeRDP 3 install step. WinApps behaves as
-  before.
+  before. The check for a usable terminal is now one shared helper, used by
+  WinApps, Euro-Office and the monitor question.
 
 ## [1.13.2] - 2026-11-27
 
