@@ -14,6 +14,17 @@ when a release is cut.
 
 ### Added
 
+- **Docker Sandboxes** under **Development → AI Tools** (#126). It runs AI coding
+  agents (Claude Code, Codex, Copilot, Cursor and others) in their own microVMs,
+  driven by the `sbx` command. Installed as the `docker-sbx` package from
+  Docker's own apt repository, with the repository key checked against Docker's
+  published fingerprint; the repository is not added twice when Docker's is
+  already set up. Docker Engine is not needed. Offered on Ubuntu 24.04 and newer
+  only (x86_64 and arm64), the releases Docker documents. It warns when `/dev/kvm`
+  is missing or your user is not in the `kvm` group, and tells you to run
+  `sbx login`. Uninstall removes the program and leaves your home folder alone.
+  Docker's repository is kept while Docker Engine is installed, and the Docker
+  utility's uninstall now keeps it while Docker Sandboxes is installed.
 - **WinBoat** under **Productivity**. It runs Windows applications (Office,
   Adobe and anything else installed in Windows) as ordinary windows on the Linux
   desktop. Unlike WinApps, it is a graphical app that creates and manages the

@@ -6929,6 +6929,78 @@ test_winboat_install_flow() {
     assert_contains "$out" "container, its disk and ~/.local/share/winboat-app were left" "uninstall says what it kept"
 }
 
+# --- Docker Sandboxes ---
+echo ""
+echo "=== Docker Sandboxes ==="
+
+test_docker_sandboxes_registered() {
+    local f="${SCRIPT_DIR}/lib/installers.sh" gaps=0 fn line
+    grep -qE '^[[:space:]]*register_utility "Docker Sandboxes"[[:space:]]+install_docker_sandboxes ' "$f" || { gaps=1; echo "  not registered"; }
+    grep -qF 'UTILITY_CATEGORY["Docker Sandboxes"]="Development"' "$f" || { gaps=1; echo "  no category"; }
+    grep -qF 'UTILITY_SUBCATEGORY["Docker Sandboxes"]="AI Tools"' "$f" || { gaps=1; echo "  no subcategory"; }
+    grep -qF 'UTILITY_DESCRIPTION["Docker Sandboxes"]=' "$f" || { gaps=1; echo "  no description"; }
+    for fn in install check uninstall update get_version; do
+        grep -q "^${fn}_docker_sandboxes()" "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh" || { gaps=1; echo "  missing ${fn}_docker_sandboxes"; }
+    done
+    grep -qxF "    'Docker Sandboxes'" "${SCRIPT_DIR}/completions/_linux_util" || { gaps=1; echo "  missing zsh completion"; }
+    grep -qxF "Docker Sandboxes" "${SCRIPT_DIR}/completions/linux_util.bash" || { gaps=1; echo "  missing bash completion"; }
+    grep -qF '| **Docker Sandboxes** |' "${SCRIPT_DIR}/docs/utilities.md" || { gaps=1; echo "  missing docs row"; }
+    # Offered only on Ubuntu 24.04 and newer, x86_64 or arm64: the releases Docker documents.
+    line=$(grep -n 'register_utility "Docker Sandboxes"' "$f" | cut -d: -f1)
+    sed -n "$((line-1))p" "$f" | grep -qF '"$DISTRO_ID" == "ubuntu"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF -- '-ge 24' && \
+        sed -n "$((line-1))p" "$f" | grep -qF 'x86_64' && \
+        sed -n "$((line-1))p" "$f" | grep -qF 'aarch64' || { gaps=1; echo "  distro or architecture gate wrong"; }
+    assert_eq "0" "$gaps" "Docker Sandboxes is registered with category, description, completions, docs row, gate and all five functions"
+}
+
+test_docker_sandboxes_install_flow() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh"
+        PKG_MGR=apt DISTRO_ID=ubuntu DISTRO_VERSION_ID=24.04 DISTRO_VERSION_CODENAME=noble
+        dpkg() { echo amd64; }
+        ensure_tools() { echo "tools"; }
+        _sbx_repo_present() { return 1; }
+        _add_apt_repo() { echo "repo:$4:$5"; }
+        pkg_install() { echo "pkg:$*"; }
+        _sbx_prerequisite_hints() { echo "hints"; }
+        install_docker_sandboxes
+        _sbx_repo_present() { return 0; }
+        install_docker_sandboxes
+        DISTRO_VERSION_ID=22.04; install_docker_sandboxes || echo "refused-22.04"
+        DISTRO_VERSION_ID=24.04 DISTRO_ID=linuxmint; install_docker_sandboxes || echo "refused-mint"
+    )
+    assert_eq $'tools\nrepo:/etc/apt/sources.list.d/docker.list:9DC858229FC7DD38854AE2D88D81803C0EBFCD88\npkg:docker-sbx\nhints\ntools\npkg:docker-sbx\nhints' \
+        "$(grep -E '^(tools|repo:|pkg:|hints)' <<<"$out")" "install adds Docker's repository with its key fingerprint once, then the package, then says what else is needed"
+    assert_contains "$out" "^refused-22.04$" "Ubuntu 22.04 is refused"
+    assert_contains "$out" "^refused-mint$" "Linux Mint is refused"
+}
+
+test_docker_sandboxes_uninstall_and_version() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh"
+        pkg_remove() { echo "remove:$*"; }
+        run_as_root() { echo "root:$*"; }
+        pkg_check_installed() { [[ "$1" == docker-ce ]]; }
+        uninstall_docker_sandboxes
+        pkg_check_installed() { return 1; }
+        uninstall_docker_sandboxes
+        pkg_upgrade() { echo "upgrade:$*"; }
+        update_docker_sandboxes
+        _ver_from_pkg() { printf '%s\n' '0.24.2'; }
+        get_version_docker_sandboxes
+        _ver_from_pkg() { return 1; }; echo "none=[$(get_version_docker_sandboxes)]"
+    )
+    assert_eq "2" "$(grep -c '^remove:docker-sbx$' <<<"$out")" "uninstall removes the package"
+    assert_eq "1" "$(grep -c '^root:rm -f /etc/apt/sources.list.d/docker.list' <<<"$out")" "Docker's repository is removed only when Docker Engine is not installed"
+    assert_contains "$out" "^upgrade:docker-sbx$" "update upgrades the package"
+    assert_contains "$out" "^0\.24\.2$" "the version reads from the package"
+    assert_contains "$out" "^none=\[\]$" "no version when the package is missing"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/docker.sh")" "pkg_check_installed docker-sbx" "Docker's uninstall keeps the shared repository while Docker Sandboxes is installed"
+}
+
 # WinApps and WinBoat both use the one FreeRDP 3 step in _shared.sh.
 test_freerdp3_shared_helper() {
     local out dir
@@ -7767,6 +7839,9 @@ test_winboat_release_names
 test_winboat_version_and_update
 test_winboat_install_flow
 test_freerdp3_shared_helper
+test_docker_sandboxes_registered
+test_docker_sandboxes_install_flow
+test_docker_sandboxes_uninstall_and_version
 test_github_asset_info
 test_github_asset_download_checks_digest
 test_upstream_arch_and_regex

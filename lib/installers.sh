@@ -198,6 +198,11 @@ register_utility "Element (Matrix)"    install_element          check_element   
 register_utility "Euro-Office"         install_euro_office      check_euro_office      uninstall_euro_office      update_euro_office         get_version_euro_office
 register_utility "Evolution"           install_evolution        check_evolution        uninstall_evolution        update_evolution           get_version_evolution
 register_utility "Docker"              setup_install_docker     check_docker           uninstall_docker           update_docker              get_version_docker
+# Docker Sandboxes: Docker documents Linux support for Ubuntu 24.04 and newer only
+# (x86_64 and arm64); it does not support derivatives such as Linux Mint or Pop!_OS.
+if [[ "$DISTRO_ID" == "ubuntu" && "${DISTRO_VERSION_ID%%.*}" -ge 24 && ( "$(uname -m)" == "x86_64" || "$(uname -m)" == "aarch64" ) ]]; then
+    register_utility "Docker Sandboxes"  install_docker_sandboxes check_docker_sandboxes uninstall_docker_sandboxes update_docker_sandboxes get_version_docker_sandboxes
+fi
 # DistroBox subcategory: the container tool plus optional graphical front-ends
 register_utility "Distrobox"           install_distrobox        check_distrobox        uninstall_distrobox        update_distrobox           get_version_distrobox
 register_utility "BoxBuddy"            install_boxbuddy         check_boxbuddy         uninstall_boxbuddy         update_boxbuddy            get_version_boxbuddy
@@ -745,6 +750,7 @@ UTILITY_CATEGORY["Chromium"]="Internet"
 UTILITY_CATEGORY["Claude Code"]="Development"
 UTILITY_CATEGORY["Claude Desktop"]="Development"
 UTILITY_CATEGORY["Codex"]="Development"
+UTILITY_CATEGORY["Docker Sandboxes"]="Development"
 UTILITY_CATEGORY["Claws Mail"]="Internet"
 UTILITY_CATEGORY["Cockpit"]="Remote Admin Tools"
 UTILITY_CATEGORY["Cursor IDE"]="Development"
@@ -1056,6 +1062,7 @@ UTILITY_SUBCATEGORY["Libation"]="Media"
 UTILITY_SUBCATEGORY["Claude Code"]="AI Tools"
 UTILITY_SUBCATEGORY["Claude Desktop"]="AI Tools"
 UTILITY_SUBCATEGORY["Codex"]="AI Tools"
+UTILITY_SUBCATEGORY["Docker Sandboxes"]="AI Tools"
 UTILITY_SUBCATEGORY["Hermes Agent"]="AI Tools"
 UTILITY_SUBCATEGORY["LM Studio"]="AI Tools"
 UTILITY_SUBCATEGORY["Cursor IDE"]="IDEs & Editors"
@@ -1332,6 +1339,7 @@ UTILITY_DESCRIPTION["Ansible"]="IT automation tool for provisioning, configurati
 UTILITY_DESCRIPTION["Claude Code"]="Anthropic's AI coding assistant that runs in the terminal for code generation, editing, and analysis."
 UTILITY_DESCRIPTION["Claude Desktop"]="Anthropic's Claude desktop app with Chat, Cowork, and Claude Code (Linux beta). Installed from Anthropic's apt repository — natively on Debian/Ubuntu, inside an Ubuntu 26.04 distrobox on other distros (Distrobox is installed first if missing)."
 UTILITY_DESCRIPTION["Codex"]="OpenAI's coding agent that runs in the terminal for code generation, editing, and review. Installed from npm (Node.js is installed first if missing); your sign-in and settings in ~/.codex are kept on uninstall."
+UTILITY_DESCRIPTION["Docker Sandboxes"]="Runs AI coding agents (Claude Code, Codex, Copilot, Cursor and others) inside their own microVMs, so an agent cannot reach the rest of your computer except the project folder you give it. Driven by the 'sbx' command; there is no window. Installed as the docker-sbx package from Docker's own repository (the repository is added if Docker's is not already set up); Docker Engine is not needed. Offered on Ubuntu 24.04 and newer only (x86_64 and arm64), the releases Docker documents. Local sandboxes need KVM and your user in the kvm group; the installer warns if either is missing. Afterwards run 'sbx login' to sign in, then 'sbx run' to start an agent. Uninstall removes the program and leaves your home folder alone."
 UTILITY_DESCRIPTION["Hermes Agent"]="Nous Research's open-source AI agent for the terminal, with tools, memory, skills and messaging gateways. Installed per user with upstream's own script; updates and removal use its own hermes update / hermes uninstall, which keeps your settings in ~/.hermes."
 UTILITY_DESCRIPTION["LM Studio"]="Desktop app for downloading and running large language models locally, with a chat window and an OpenAI-compatible local server. Installed per user from upstream's AppImage (about 1 GB, SHA-512 checked); your models and settings in ~/.lmstudio are kept on uninstall."
 UTILITY_DESCRIPTION["Cursor IDE"]="AI-powered code editor built on VS Code with deeply integrated AI features for code completion and chat."

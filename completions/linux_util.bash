@@ -71,6 +71,7 @@ Distro GRUB Themes
 Distrobox
 DistroShelf
 Docker
+Docker Sandboxes
 Dolphin
 Dolphin Emulator
 duperemove

@@ -181,9 +181,12 @@ uninstall_docker() {
     case "$DISTRO_FAMILY" in
         debian)
             pkg_remove docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-            run_as_root rm -f /etc/apt/sources.list.d/docker.list
-            run_as_root rm -f /usr/share/keyrings/docker-archive-keyring.gpg
-            run_as_root rm -f /etc/apt/keyrings/docker.gpg
+            # Docker Sandboxes (docker-sbx) updates from the same repository: keep it while that is installed.
+            if ! pkg_check_installed docker-sbx; then
+                run_as_root rm -f /etc/apt/sources.list.d/docker.list
+                run_as_root rm -f /usr/share/keyrings/docker-archive-keyring.gpg
+                run_as_root rm -f /etc/apt/keyrings/docker.gpg
+            fi
             ;;
         fedora|rhel)
             pkg_remove docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin

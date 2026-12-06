@@ -168,6 +168,7 @@ Grouped into folders inside the Development tab:
 | **Claude Code** | Anthropic's AI coding assistant for the terminal |
 | **Claude Desktop** | Anthropic's Claude desktop app — Chat, Cowork and Claude Code (Linux beta). Native on Debian/Ubuntu; on other distros it runs in an Ubuntu 26.04 distrobox and appears in the app menu |
 | **Codex** | OpenAI's AI coding agent for the terminal (npm; settings in `~/.codex` are kept on uninstall) |
+| **Docker Sandboxes** | Runs AI coding agents (Claude Code, Codex, Copilot, Cursor and others) in their own microVMs, driven by the `sbx` command. `docker-sbx` package from Docker's own apt repository (added if not already set up); Docker Engine is not needed. Ubuntu 24.04 and newer only (x86_64, arm64); local sandboxes need KVM and the `kvm` group. Sign in afterwards with `sbx login`. Uninstall leaves your home folder alone |
 | **Hermes Agent** | Nous Research's open-source AI agent for the terminal (installed per user; update and uninstall use its own commands, settings in `~/.hermes` are kept) |
 | **LM Studio** | Desktop app for running large language models locally (AppImage, about 1 GB; models in `~/.lmstudio` are kept on uninstall) |
 | **Ollama** | Runs large language models locally, as a service. Distro package (Fedora, Arch, openSUSE, Alpine 3.23 and newer); elsewhere the GitHub release, SHA-256 checked, with an `ollama` user and systemd service. CPU and NVIDIA GPUs; AMD GPUs need Ollama's ROCm add-on, which is not installed. Uninstall keeps downloaded models |
