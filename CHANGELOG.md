@@ -22,7 +22,7 @@ when a release is cut.
   Fedora, Debian and Ubuntu. It does not install Docker or Podman or enable KVM:
   it warns when either is missing and points to the Docker and Podman entries.
   Uninstall removes the program only and keeps the Windows container, its disk
-  and your WinBoat settings.
+  and the WinBoat settings.
 - **WinApps asks how much RAM, how many CPU cores and how big a disk the Windows
   VM gets** (#125). Before it offers to create the VM, the installer shows the
   current values from `compose.yaml` (upstream's defaults are 4 GB, 4 cores and
@@ -39,8 +39,8 @@ when a release is cut.
   added to `RDP_FLAGS` in `~/.config/winapps/winapps.conf`. WinBoat gets the
   `/monitors:1,0` FreeRDP argument and Multi-Monitor Support set to Span in
   `~/.winboat/winboat.config.json`, where its Settings page shows them (a mode
-  you already chose there is kept; the file is written with python3, and without
-  it you are told what to enter in WinBoat's Settings). With one monitor, no
+  already chosen there is kept; the file is written with python3, and without
+  it the entry to make in WinBoat's Settings is shown). With one monitor, no
   terminal or `auto_confirm=true` nothing is asked or changed, and a setting that
   is already there is kept. Set `RDP_MONITORS=1,0` (or `none`) to answer ahead of
   time.
