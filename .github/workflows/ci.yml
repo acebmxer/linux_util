@@ -48,8 +48,8 @@ jobs:
         # Every release still supported by its distro (https://endoflife.date),
         # so keep this list current: add a release when it ships, drop it at
         # end of life. Arch and Tumbleweed are rolling, so one image each.
-        # Each entry carries its EOL date; next due: Fedora 43 on 2026-12-01.
-        # Also add Debian 14 / Fedora 46 / Ubuntu 27.04 / Alpine 3.25 when they ship.
+        # Each entry carries its EOL date; next due: Alpine 3.22 on 2027-05-01.
+        # Also add Debian 14 / Fedora 46 / Ubuntu 27.04 / Alpine 3.26 when they ship.
         include:
           - image: debian:13
             # EOL 2030-06-30 (endoflife.date): drop this entry on or just after that day
@@ -91,11 +91,6 @@ jobs:
             name: Fedora 44
             family: fedora
             pkg_mgr: dnf
-          - image: fedora:43
-            # EOL 2026-12-01 (endoflife.date): drop this entry on or just after that day
-            name: Fedora 43
-            family: fedora
-            pkg_mgr: dnf
           # Rocky 10 is published only under rockylinux/rockylinux, not the
           # Docker Official Images name used for Rocky 8 and 9.
           - image: rockylinux/rockylinux:10
@@ -121,11 +116,21 @@ jobs:
             name: openSUSE Tumbleweed
             family: suse
             pkg_mgr: zypper
+          - image: opensuse/leap:16.1
+            # EOL 2028-11-30 (endoflife.date): drop this entry on or just after that day
+            name: openSUSE Leap 16.1
+            family: suse
+            pkg_mgr: zypper
           - image: opensuse/leap:16.0
             # EOL 2027-10-31 (endoflife.date): drop this entry on or just after that day
             name: openSUSE Leap 16.0
             family: suse
             pkg_mgr: zypper
+          - image: alpine:3.25
+            # EOL 2028-11-01 (endoflife.date): drop this entry on or just after that day
+            name: Alpine 3.25
+            family: alpine
+            pkg_mgr: apk
           - image: alpine:3.24
             # EOL 2028-06-01 (endoflife.date): drop this entry on or just after that day
             name: Alpine 3.24
