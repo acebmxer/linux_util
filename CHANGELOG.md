@@ -12,9 +12,11 @@ when a release is cut.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-22
+
 ### Added
 
-- **Docker Sandboxes** under **Development → AI Tools** (#126). It runs AI coding
+- **Docker Sandboxes** under **Development → AI Tools** (fixes #126). It runs AI coding
   agents (Claude Code, Codex, Copilot, Cursor and others) in their own microVMs,
   driven by the `sbx` command. Installed as the `docker-sbx` package from
   Docker's own apt repository, with the repository key checked against Docker's
@@ -35,7 +37,7 @@ when a release is cut.
   Uninstall removes the program only and keeps the Windows container, its disk
   and the WinBoat settings.
 - **WinApps asks how much RAM, how many CPU cores and how big a disk the Windows
-  VM gets** (#125). Before it offers to create the VM, the installer shows the
+  VM gets** (fixes #125). Before it offers to create the VM, the installer shows the
   current values from `compose.yaml` (upstream's defaults are 4 GB, 4 cores and
   64 GB, next to this computer's own RAM and core count) and asks whether to
   keep them. Choosing to change them asks for each in turn (Enter keeps a
@@ -43,7 +45,7 @@ when a release is cut.
   disk size cannot be shrunk once Windows is installed. With no terminal, or
   `WINAPPS_DEPLOY_VM` set, nothing is asked and the values in `compose.yaml` are
   used as they are.
-- **WinApps and WinBoat ask which monitors to use.** On a computer with more than
+- **WinApps and WinBoat ask which monitors to use** (fixes #124). On a computer with more than
   one screen, the installer asks how many monitors are attached and their numbers
   from left to right (for example `1,0`; FreeRDP's own list of them is shown
   above the question when it can be read). WinApps gets `+span /monitors:1,0`
