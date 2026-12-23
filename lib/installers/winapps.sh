@@ -30,17 +30,6 @@ _WINAPPS_BACKEND=""
 _WINAPPS_RDP_PORT=3389
 _WINAPPS_WEB_PORT=8006
 
-# Install FreeRDP 3 from Flathub. Used on releases whose repositories still
-# only carry FreeRDP 2, which WinApps refuses to run against.
-_winapps_freerdp_flatpak() {
-    ensure_flatpak || return 1
-    sudo flatpak install -y flathub com.freerdp.FreeRDP || return 1
-    # WinApps hands FreeRDP host paths for the shared home drive, so the
-    # sandbox needs to see $HOME.
-    flatpak override --user --filesystem=home com.freerdp.FreeRDP 2>/dev/null || \
-        sudo flatpak override --filesystem=home com.freerdp.FreeRDP 2>/dev/null || return 1
-}
-
 # Find a usable compose front-end. Docker ships v2 as a plugin ('docker
 # compose') but older systems still have standalone 'docker-compose', and
 # Podman offers both shapes too.
@@ -62,11 +51,32 @@ _winapps_resolve_compose() {
     return 0
 }
 
-# Can we actually ask the user something? /dev/tty exists and looks readable
-# even in a session with no controlling terminal, where opening it fails — so
-# open it rather than testing the device node.
+# Can we actually ask the user something? See _have_tty in _shared.sh.
 _winapps_have_tty() {
-    { : < /dev/tty; } 2>/dev/null
+    _have_tty
+}
+
+# Ask which monitors to use and add them to RDP_FLAGS in the config. FreeRDP
+# only publishes a RemoteApp session on one monitor unless '+span' and the
+# monitor numbers are given. Skipped when the flags already name monitors, so
+# a re-run never asks again or doubles the setting.
+_winapps_configure_monitors() {
+    [[ -f "$_WINAPPS_CONF" ]] || return 0
+    if grep -Eq '^RDP_FLAGS=.*/monitors:' "$_WINAPPS_CONF"; then
+        info "RDP_FLAGS in $_WINAPPS_CONF already names monitors — keeping them."
+        return 0
+    fi
+    prompt_rdp_monitors
+    [[ -n "$_RDP_MONITOR_LIST" ]] || return 0
+
+    local _add="/monitors:$_RDP_MONITOR_LIST"
+    grep -Eq '^RDP_FLAGS=.*\+span' "$_WINAPPS_CONF" || _add="+span $_add"
+    if sed -i -E "s|^(RDP_FLAGS=\".*)\"[[:space:]]*\$|\1 ${_add}\"|" "$_WINAPPS_CONF" && \
+       grep -Fq "/monitors:$_RDP_MONITOR_LIST" "$_WINAPPS_CONF"; then
+        info "Added '$_add' to RDP_FLAGS in $_WINAPPS_CONF."
+    else
+        warn "Could not edit RDP_FLAGS in $_WINAPPS_CONF — add '$_add' to it by hand."
+    fi
 }
 
 # Is anything already listening on this host TCP port? 'ss' ships in the
@@ -325,6 +335,76 @@ _winapps_sync_credentials() {
     done
 }
 
+# Write one 'KEY: "value"' setting in upstream's compose file, keeping the
+# trailing comment. Commented-out example lines are left alone.
+_winapps_set_compose_value() {
+    local _file="$1" _key="$2" _value="$3"
+    sed -i -E "/^[[:space:]]*#/! s%^([[:space:]]*${_key}:[[:space:]]*)\"[^\"]*\"%\1\"${_value}\"%" "$_file" || return 1
+    [[ "$(_winapps_compose_value "$_file" "$_key")" == "$_value" ]]
+}
+
+# Turn a typed answer into a compose value: RAM '8' or '8g' -> 8G, disk '128'
+# -> 128G ('t' also allowed), cores must be a whole number. Prints nothing and
+# fails when the answer is not usable.
+_winapps_normalise_size() {
+    local _kind="$1" _in="${2^^}"
+    case "$_kind" in
+        RAM_SIZE)   [[ "$_in" =~ ^([1-9][0-9]*)[G]?$ ]] && printf '%sG' "${BASH_REMATCH[1]}" ;;
+        DISK_SIZE)  [[ "$_in" =~ ^([1-9][0-9]*)([GT]?)$ ]] && printf '%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:-G}" ;;
+        CPU_CORES)  [[ "$_in" =~ ^[1-9][0-9]*$ ]] && printf '%s' "$_in" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Ask for one resource, showing the current value; Enter keeps it.
+_winapps_ask_resource() {
+    local _file="$1" _key="$2" _label="$3" _hint="$4"
+    local _cur _ans _new
+    _cur=$(_winapps_compose_value "$_file" "$_key")
+    while true; do
+        read -rp "$_label [$_cur] ($_hint): " _ans < /dev/tty
+        [[ -z "$_ans" ]] && return 0
+        if _new=$(_winapps_normalise_size "$_key" "$_ans") && [[ -n "$_new" ]]; then
+            _winapps_set_compose_value "$_file" "$_key" "$_new" || {
+                warn "Could not update $_key in $_file — edit it by hand."
+                return 0
+            }
+            return 0
+        fi
+        warn "'$_ans' is not valid here — $_hint."
+    done
+}
+
+# Show the VM's RAM, CPU and disk from the compose file and let the user keep
+# or change them before the VM is created. Does nothing if the file no longer
+# has the three settings (upstream restructured it).
+_winapps_choose_resources() {
+    local _file="$_WINAPPS_SRC/compose.yaml" _ram _cpu _disk _ans=""
+    _ram=$(_winapps_compose_value "$_file" RAM_SIZE)
+    _cpu=$(_winapps_compose_value "$_file" CPU_CORES)
+    _disk=$(_winapps_compose_value "$_file" DISK_SIZE)
+    if [[ -z "$_ram" || -z "$_cpu" || -z "$_disk" ]]; then
+        info "Could not read the VM's RAM, CPU and disk settings from compose.yaml — edit it by hand to change them."
+        return 0
+    fi
+
+    local _host_ram="" _host_cpu=""
+    _host_cpu=$(nproc 2>/dev/null)
+    _host_ram=$(awk '/^MemTotal:/ { printf "%d", $2 / 1048576 + 0.5 }' /proc/meminfo 2>/dev/null)
+
+    info "The VM is set to $_ram RAM, $_cpu CPU cores and a $_disk disk (this machine has ${_host_ram:-?} GB RAM and ${_host_cpu:-?} cores)."
+    read -rp "Keep these? [Y/n, or 'c' to change]: " _ans < /dev/tty
+    case "${_ans,,}" in
+        n*|c*) ;;
+        *) return 0 ;;
+    esac
+
+    _winapps_ask_resource "$_file" RAM_SIZE  "RAM"       "whole GB, e.g. 8"
+    _winapps_ask_resource "$_file" CPU_CORES "CPU cores" "whole number, e.g. 4"
+    _winapps_ask_resource "$_file" DISK_SIZE "Disk size" "whole GB, e.g. 128; can't be shrunk once Windows is installed"
+    info "Now $(_winapps_compose_value "$_file" RAM_SIZE) RAM, $(_winapps_compose_value "$_file" CPU_CORES) CPU cores, $(_winapps_compose_value "$_file" DISK_SIZE) disk."
+}
+
 # Offer to create the VM. Declining is always safe — the closing instructions
 # print the command to run later.
 _winapps_offer_vm() {
@@ -340,10 +420,11 @@ _winapps_offer_vm() {
 
     echo ""
     info "WinApps needs a Windows VM. One can be created now from $_WINAPPS_SRC/compose.yaml"
-    info "Defaults: Windows 11 Pro, 4 GB RAM, 4 CPU cores, 64 GB disk (~8 GB download)."
+    info "Windows 11 Pro, ~8 GB download. Upstream's defaults are 4 GB RAM, 4 CPU cores and a 64 GB disk."
     info "You must supply your own Windows license; it runs unactivated until you do."
 
     local _ans=""
+    _winapps_choose_resources
     read -rp "Create the Windows VM now? [y/N, or 'e' to edit compose.yaml first]: " _ans < /dev/tty
     case "${_ans,,}" in
         e*)
@@ -366,48 +447,35 @@ install_winapps() {
     case "$DISTRO_FAMILY" in
         debian)
             pkg_install curl dialog git iproute2 libnotify-bin netcat-openbsd || return 1
-            # freerdp3-x11 only exists on Debian 13+ / Ubuntu 24.04+; older
-            # releases ship FreeRDP 2 under the freerdp2-x11 name, which is
-            # not usable here.
-            if apt-cache show freerdp3-x11 &>/dev/null; then
-                pkg_install freerdp3-x11 || return 1
-            else
-                warn "freerdp3-x11 is not in this release's repositories — installing FreeRDP 3 from Flathub instead."
-                _winapps_freerdp_flatpak || {
-                    error "Could not provide FreeRDP 3, which WinApps requires."
-                    return 1
-                }
-            fi
             ;;
         fedora)
-            pkg_install curl dialog git iproute libnotify nmap-ncat freerdp || return 1
+            pkg_install curl dialog git iproute libnotify nmap-ncat || return 1
             ;;
         rhel)
-            # freerdp and nmap-ncat come from EPEL on RHEL/Rocky/Alma/CentOS.
+            # nmap-ncat comes from EPEL on RHEL/Rocky/Alma/CentOS.
             pkg_install epel-release 2>/dev/null || true
-            pkg_install curl dialog git iproute libnotify nmap-ncat freerdp || return 1
+            pkg_install curl dialog git iproute libnotify nmap-ncat || return 1
             ;;
         arch)
-            pkg_install --needed curl dialog git iproute2 libnotify openbsd-netcat freerdp || return 1
+            pkg_install --needed curl dialog git iproute2 libnotify openbsd-netcat || return 1
             ;;
         suse)
-            pkg_install curl dialog git iproute2 libnotify-tools netcat-openbsd freerdp || return 1
+            pkg_install curl dialog git iproute2 libnotify-tools netcat-openbsd || return 1
             ;;
         *)
             error "Unsupported distribution for WinApps."
             return 1
             ;;
     esac
+    ensure_freerdp3 || {
+        error "Could not provide FreeRDP 3, which WinApps requires."
+        return 1
+    }
 
-    # Confirm what actually landed: distributions differ on whether the v3
-    # binary is called xfreerdp or xfreerdp3, and a v2 binary silently
-    # satisfies the package install on some releases.
-    local _rdp_cmd="" _rdp_major=""
-    for _rdp_cmd in xfreerdp3 xfreerdp; do
-        command -v "$_rdp_cmd" &>/dev/null || continue
-        _rdp_major=$("$_rdp_cmd" --version 2>/dev/null | grep -oP '[0-9]+' | head -1)
-        [[ -n "$_rdp_major" ]] && break
-    done
+    # Confirm what actually landed: a v2 binary silently satisfies the package
+    # install on some releases.
+    local _rdp_major=""
+    _rdp_major=$(freerdp_major_version)
     if [[ -n "$_rdp_major" && "$_rdp_major" -lt 3 ]]; then
         warn "FreeRDP $_rdp_major found — WinApps needs version 3. Install it from Flathub, or set FREERDP_COMMAND in the config."
     fi
@@ -520,6 +588,8 @@ WINAPPS_CONF_EOF
         chmod 600 "$_WINAPPS_CONF"
         info "Wrote a configuration template to $_WINAPPS_CONF (mode 600)."
     fi
+
+    _winapps_configure_monitors
 
     # WinApps is a client — it cannot do anything without a Windows VM behind it.
     if ! command -v docker &>/dev/null && ! command -v podman &>/dev/null && ! command -v virsh &>/dev/null; then

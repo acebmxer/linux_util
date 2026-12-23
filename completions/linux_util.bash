@@ -71,6 +71,7 @@ Distro GRUB Themes
 Distrobox
 DistroShelf
 Docker
+Docker Sandboxes
 Dolphin
 Dolphin Emulator
 duperemove
@@ -318,6 +319,7 @@ VSCodium
 WezTerm
 WhatsApp
 WinApps
+WinBoat
 Wine
 WireGuard Client
 WireGuard Server

@@ -12,6 +12,58 @@ when a release is cut.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-22
+
+### Added
+
+- **Docker Sandboxes** under **Development → AI Tools** (fixes #126). It runs AI coding
+  agents (Claude Code, Codex, Copilot, Cursor and others) in their own microVMs,
+  driven by the `sbx` command. Installed as the `docker-sbx` package from
+  Docker's own apt repository, with the repository key checked against Docker's
+  published fingerprint; the repository is not added twice when Docker's is
+  already set up. Docker Engine is not needed. Offered on Ubuntu 24.04 and newer
+  only (x86_64 and arm64), the releases Docker documents. It warns when `/dev/kvm`
+  is missing or your user is not in the `kvm` group, and tells you to run
+  `sbx login`. Uninstall removes the program and leaves your home folder alone.
+  Docker's repository is kept while Docker Engine is installed, and the Docker
+  utility's uninstall now keeps it while Docker Sandboxes is installed.
+- **WinBoat** under **Productivity**. It runs Windows applications (Office,
+  Adobe and anything else installed in Windows) as ordinary windows on the Linux
+  desktop. Unlike WinApps, it is a graphical app that creates and manages the
+  Windows container itself. Installed from WinBoat's own GitHub release, checked
+  against the SHA-256 GitHub publishes, with FreeRDP 3 added; offered on x86_64
+  Fedora, Debian and Ubuntu. It does not install Docker or Podman or enable KVM:
+  it warns when either is missing and points to the Docker and Podman entries.
+  Uninstall removes the program only and keeps the Windows container, its disk
+  and the WinBoat settings.
+- **WinApps asks how much RAM, how many CPU cores and how big a disk the Windows
+  VM gets** (fixes #125). Before it offers to create the VM, the installer shows the
+  current values from `compose.yaml` (upstream's defaults are 4 GB, 4 cores and
+  64 GB, next to this computer's own RAM and core count) and asks whether to
+  keep them. Choosing to change them asks for each in turn (Enter keeps a
+  value, a bad answer is asked again) and writes them into `compose.yaml`. The
+  disk size cannot be shrunk once Windows is installed. With no terminal, or
+  `WINAPPS_DEPLOY_VM` set, nothing is asked and the values in `compose.yaml` are
+  used as they are.
+- **WinApps and WinBoat ask which monitors to use** (fixes #124). On a computer with more than
+  one screen, the installer asks how many monitors are attached and their numbers
+  from left to right (for example `1,0`; FreeRDP's own list of them is shown
+  above the question when it can be read). WinApps gets `+span /monitors:1,0`
+  added to `RDP_FLAGS` in `~/.config/winapps/winapps.conf`. WinBoat gets the
+  `/monitors:1,0` FreeRDP argument and Multi-Monitor Support set to Span in
+  `~/.winboat/winboat.config.json`, where its Settings page shows them (a mode
+  already chosen there is kept; the file is written with python3, and without
+  it the entry to make in WinBoat's Settings is shown). With one monitor, no
+  terminal or `auto_confirm=true` nothing is asked or changed, and a setting that
+  is already there is kept. Set `RDP_MONITORS=1,0` (or `none`) to answer ahead of
+  time.
+
+### Changed
+
+- WinApps and WinBoat now share one FreeRDP 3 install step. WinApps behaves as
+  before. The check for a usable terminal is now one shared helper, used by
+  WinApps, Euro-Office and the monitor question.
+
 ## [1.13.2] - 2026-11-27
 
 ### Fixed

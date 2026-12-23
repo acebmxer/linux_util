@@ -168,6 +168,7 @@ Grouped into folders inside the Development tab:
 | **Claude Code** | Anthropic's AI coding assistant for the terminal |
 | **Claude Desktop** | Anthropic's Claude desktop app — Chat, Cowork and Claude Code (Linux beta). Native on Debian/Ubuntu; on other distros it runs in an Ubuntu 26.04 distrobox and appears in the app menu |
 | **Codex** | OpenAI's AI coding agent for the terminal (npm; settings in `~/.codex` are kept on uninstall) |
+| **Docker Sandboxes** | Runs AI coding agents (Claude Code, Codex, Copilot, Cursor and others) in their own microVMs, driven by the `sbx` command. `docker-sbx` package from Docker's own apt repository (added if not already set up); Docker Engine is not needed. Ubuntu 24.04 and newer only (x86_64, arm64); local sandboxes need KVM and the `kvm` group. Sign in afterwards with `sbx login`. Uninstall leaves your home folder alone |
 | **Hermes Agent** | Nous Research's open-source AI agent for the terminal (installed per user; update and uninstall use its own commands, settings in `~/.hermes` are kept) |
 | **LM Studio** | Desktop app for running large language models locally (AppImage, about 1 GB; models in `~/.lmstudio` are kept on uninstall) |
 | **Ollama** | Runs large language models locally, as a service. Distro package (Fedora, Arch, openSUSE, Alpine 3.23 and newer); elsewhere the GitHub release, SHA-256 checked, with an `ollama` user and systemd service. CPU and NVIDIA GPUs; AMD GPUs need Ollama's ROCm add-on, which is not installed. Uninstall keeps downloaded models |
@@ -362,7 +363,8 @@ Additional, cross-distro managers that run alongside the native package manager 
 | **Standard Notes** | End-to-end encrypted notes with cross-platform sync *(Notes)* |
 | **VeraCrypt** | Disk and file encryption — containers, partitions and hidden volumes. Arch repository package; on Debian/Ubuntu (12/13, 22.04+), Fedora, RHEL clones and openSUSE the package from VeraCrypt's GitHub release, signature checked against its pinned key; not on Alpine *(Encryption)* |
 | **VLC** | Versatile media player supporting virtually all formats *(Media)* |
-| **WinApps** | Run Windows apps as native-feeling windows via a Windows VM + FreeRDP RemoteApp — installs prerequisites, writes a config template, and optionally creates the Windows VM via Docker/Podman (needs KVM; Windows licensed separately) |
+| **WinApps** | Run Windows apps as native-feeling windows via a Windows VM + FreeRDP RemoteApp — installs prerequisites, writes a config template, and optionally creates the Windows VM via Docker/Podman (needs KVM; Windows licensed separately). On a multi-monitor computer it asks which monitors to use and adds them to `RDP_FLAGS` |
+| **WinBoat** | Run Windows apps as native-feeling windows from a graphical app that sets up and manages the Windows VM (Docker or Podman container + FreeRDP RemoteApp). Installed from WinBoat's own GitHub release (SHA-256 checked) with FreeRDP 3; x86_64 on Fedora, Debian and Ubuntu only. Needs Docker or Podman and KVM, and is in beta; Windows is licensed separately. On a multi-monitor computer it asks which monitors to use and writes them into WinBoat's settings. Uninstall keeps the Windows container, its disk and your settings |
 | **WPS Office** | MS Office-compatible office suite *(Office Suites)* |
 | **Xournal++** | Handwriting notebook and PDF annotator for pen tablets and touchscreens. Distro package, Flathub where the repository has none *(Notes)* |
 | **Zotero** | Reference manager and research tool *(Documents & Reading)* |

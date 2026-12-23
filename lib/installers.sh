@@ -198,6 +198,11 @@ register_utility "Element (Matrix)"    install_element          check_element   
 register_utility "Euro-Office"         install_euro_office      check_euro_office      uninstall_euro_office      update_euro_office         get_version_euro_office
 register_utility "Evolution"           install_evolution        check_evolution        uninstall_evolution        update_evolution           get_version_evolution
 register_utility "Docker"              setup_install_docker     check_docker           uninstall_docker           update_docker              get_version_docker
+# Docker Sandboxes: Docker documents Linux support for Ubuntu 24.04 and newer only
+# (x86_64 and arm64); it does not support derivatives such as Linux Mint or Pop!_OS.
+if [[ "$DISTRO_ID" == "ubuntu" && "${DISTRO_VERSION_ID%%.*}" -ge 24 && ( "$(uname -m)" == "x86_64" || "$(uname -m)" == "aarch64" ) ]]; then
+    register_utility "Docker Sandboxes"  install_docker_sandboxes check_docker_sandboxes uninstall_docker_sandboxes update_docker_sandboxes get_version_docker_sandboxes
+fi
 # DistroBox subcategory: the container tool plus optional graphical front-ends
 register_utility "Distrobox"           install_distrobox        check_distrobox        uninstall_distrobox        update_distrobox           get_version_distrobox
 register_utility "BoxBuddy"            install_boxbuddy         check_boxbuddy         uninstall_boxbuddy         update_boxbuddy            get_version_boxbuddy
@@ -364,6 +369,10 @@ register_utility "Vorta"               install_vorta            check_vorta     
 register_utility "Vivaldi Browser"     install_vivaldi          check_vivaldi          uninstall_vivaldi          update_vivaldi             get_version_vivaldi
 register_utility "VLC"                 install_vlc              check_vlc              uninstall_vlc              update_vlc                 get_version_vlc
 register_utility "WinApps"             install_winapps          check_winapps          uninstall_winapps          update_winapps             get_version_winapps
+# WinBoat: its own GitHub release is an x86_64 .rpm (Fedora) or .deb (Debian, Ubuntu).
+if [[ "$(uname -m)" == "x86_64" && ( "$DISTRO_FAMILY" == "fedora" || "$DISTRO_FAMILY" == "debian" ) ]]; then
+    register_utility "WinBoat"           install_winboat          check_winboat          uninstall_winboat          update_winboat             get_version_winboat
+fi
 register_utility "Wine"               install_wine             check_wine             uninstall_wine             update_wine                get_version_wine
 register_utility "WireGuard Client"    install_wireguard_client check_wireguard_client uninstall_wireguard_client update_wireguard_client    get_version_wireguard_client
 register_utility "WireGuard Server"    install_wireguard_server check_wireguard_server uninstall_wireguard_server update_wireguard_server    get_version_wireguard_server
@@ -741,6 +750,7 @@ UTILITY_CATEGORY["Chromium"]="Internet"
 UTILITY_CATEGORY["Claude Code"]="Development"
 UTILITY_CATEGORY["Claude Desktop"]="Development"
 UTILITY_CATEGORY["Codex"]="Development"
+UTILITY_CATEGORY["Docker Sandboxes"]="Development"
 UTILITY_CATEGORY["Claws Mail"]="Internet"
 UTILITY_CATEGORY["Cockpit"]="Remote Admin Tools"
 UTILITY_CATEGORY["Cursor IDE"]="Development"
@@ -833,6 +843,7 @@ UTILITY_CATEGORY["Visual Studio Code"]="Development"
 UTILITY_CATEGORY["VSCodium"]="Development"
 UTILITY_CATEGORY["Vivaldi Browser"]="Internet"
 UTILITY_CATEGORY["WinApps"]="Productivity"
+UTILITY_CATEGORY["WinBoat"]="Productivity"
 UTILITY_CATEGORY["Wine"]="Gaming"
 UTILITY_CATEGORY["WireGuard Client"]="Internet"
 UTILITY_CATEGORY["WireGuard Server"]="Internet"
@@ -1051,6 +1062,7 @@ UTILITY_SUBCATEGORY["Libation"]="Media"
 UTILITY_SUBCATEGORY["Claude Code"]="AI Tools"
 UTILITY_SUBCATEGORY["Claude Desktop"]="AI Tools"
 UTILITY_SUBCATEGORY["Codex"]="AI Tools"
+UTILITY_SUBCATEGORY["Docker Sandboxes"]="AI Tools"
 UTILITY_SUBCATEGORY["Hermes Agent"]="AI Tools"
 UTILITY_SUBCATEGORY["LM Studio"]="AI Tools"
 UTILITY_SUBCATEGORY["Cursor IDE"]="IDEs & Editors"
@@ -1327,6 +1339,7 @@ UTILITY_DESCRIPTION["Ansible"]="IT automation tool for provisioning, configurati
 UTILITY_DESCRIPTION["Claude Code"]="Anthropic's AI coding assistant that runs in the terminal for code generation, editing, and analysis."
 UTILITY_DESCRIPTION["Claude Desktop"]="Anthropic's Claude desktop app with Chat, Cowork, and Claude Code (Linux beta). Installed from Anthropic's apt repository — natively on Debian/Ubuntu, inside an Ubuntu 26.04 distrobox on other distros (Distrobox is installed first if missing)."
 UTILITY_DESCRIPTION["Codex"]="OpenAI's coding agent that runs in the terminal for code generation, editing, and review. Installed from npm (Node.js is installed first if missing); your sign-in and settings in ~/.codex are kept on uninstall."
+UTILITY_DESCRIPTION["Docker Sandboxes"]="Runs AI coding agents (Claude Code, Codex, Copilot, Cursor and others) inside their own microVMs, so an agent cannot reach the rest of your computer except the project folder you give it. Driven by the 'sbx' command; there is no window. Installed as the docker-sbx package from Docker's own repository (the repository is added if Docker's is not already set up); Docker Engine is not needed. Offered on Ubuntu 24.04 and newer only (x86_64 and arm64), the releases Docker documents. Local sandboxes need KVM and your user in the kvm group; the installer warns if either is missing. Afterwards run 'sbx login' to sign in, then 'sbx run' to start an agent. Uninstall removes the program and leaves your home folder alone."
 UTILITY_DESCRIPTION["Hermes Agent"]="Nous Research's open-source AI agent for the terminal, with tools, memory, skills and messaging gateways. Installed per user with upstream's own script; updates and removal use its own hermes update / hermes uninstall, which keeps your settings in ~/.hermes."
 UTILITY_DESCRIPTION["LM Studio"]="Desktop app for downloading and running large language models locally, with a chat window and an OpenAI-compatible local server. Installed per user from upstream's AppImage (about 1 GB, SHA-512 checked); your models and settings in ~/.lmstudio are kept on uninstall."
 UTILITY_DESCRIPTION["Cursor IDE"]="AI-powered code editor built on VS Code with deeply integrated AI features for code completion and chat."
@@ -1466,7 +1479,8 @@ UTILITY_DESCRIPTION["Obsidian"]="Markdown-based knowledge base and note-taking a
 UTILITY_DESCRIPTION["OnlyOffice"]="Office suite with strong Microsoft Office format compatibility and real-time collaboration."
 UTILITY_DESCRIPTION["Standard Notes"]="End-to-end encrypted note-taking app with cross-platform sync and extensible editors."
 UTILITY_DESCRIPTION["WPS Office"]="Microsoft Office-compatible office suite with a familiar interface and polished formatting."
-UTILITY_DESCRIPTION["WinApps"]="Runs Windows applications (Office, Adobe, and anything else installed in Windows) as individual windows on the Linux desktop, via a Windows VM and FreeRDP RemoteApp. Installs the prerequisites — FreeRDP 3, dialog, netcat, libnotify — clones the source to ~/.local/bin/winapps-src, links 'winapps-setup', and writes a 0600 config template to ~/.config/winapps/winapps.conf. Then offers to create the Windows VM for you from upstream's compose file via Docker or Podman (Windows 11 Pro, 4 GB RAM, 4 cores, 64 GB disk, ~8 GB download; you can edit the compose file first, and declining is safe). Requires KVM. Finish by running 'winapps-setup --user' once Windows has booted. Windows itself is licensed separately — it installs and runs unactivated, activation needs your own Retail/Volume key, and RemoteApp needs Pro or better, not Home. Uninstall never deletes the VM or its disk. Upstream publishes no releases, so the version shown is the commit date and hash."
+UTILITY_DESCRIPTION["WinApps"]="Runs Windows applications (Office, Adobe, and anything else installed in Windows) as individual windows on the Linux desktop, via a Windows VM and FreeRDP RemoteApp. Installs the prerequisites — FreeRDP 3, dialog, netcat, libnotify — clones the source to ~/.local/bin/winapps-src, links 'winapps-setup', and writes a 0600 config template to ~/.config/winapps/winapps.conf. Then offers to create the Windows VM for you from upstream's compose file via Docker or Podman (Windows 11 Pro, ~8 GB download; it asks whether to keep upstream's 4 GB RAM, 4 cores and 64 GB disk or set your own, you can also edit the compose file first, and declining is safe). Requires KVM. Finish by running 'winapps-setup --user' once Windows has booted. Windows itself is licensed separately — it installs and runs unactivated, activation needs your own Retail/Volume key, and RemoteApp needs Pro or better, not Home. Uninstall never deletes the VM or its disk. Upstream publishes no releases, so the version shown is the commit date and hash."
+UTILITY_DESCRIPTION["WinBoat"]="Runs Windows applications (Office, Adobe, and anything else installed in Windows) as individual windows on the Linux desktop, from a graphical app that sets up and manages the Windows VM for you. Windows runs in a Docker or Podman container (Windows 11, 4 GB RAM, 4 cores, 64 GB disk by default) and is shown through FreeRDP RemoteApp. Installed from WinBoat's own GitHub release (SHA-256 checked) with the distro package tool, with FreeRDP 3; x86_64 only, on Fedora, Debian and Ubuntu. Needs Docker with Compose v2 or Podman 4+ with podman-compose (both are in this menu), and KVM. Open WinBoat from the menu afterwards; its first-run window sets up Windows. WinBoat is still in beta, and Windows itself is licensed separately. Uninstall keeps the Windows container, its disk and your WinBoat settings."
 
 # System Tools
 UTILITY_DESCRIPTION["Mainline"]="Ubuntu mainline-kernel installer (the cappelikan/bkw777 fork of ukuu) — a GTK GUI (mainline-gtk) plus 'mainline' CLI that downloads, installs, lists, and removes mainline kernels from kernel.ubuntu.com. Debian/Ubuntu family only: installed from ppa:cappelikan/ppa where add-apt-repository is available, otherwise from the latest upstream .deb. Warns and stops on Arch/Fedora/openSUSE."
@@ -1674,7 +1688,8 @@ mark_upstream_binary \
     "k3s=/usr/local/bin/k3s-uninstall.sh" \
     "Ollama=/usr/local/lib/ollama" \
     "Kopia=/usr/local/bin/kopia" \
-    "krdpc=/usr/bin/krdpc"
+    "krdpc=/usr/bin/krdpc" \
+    "WinBoat=/usr/bin/winboat"
 
 # Where the current upstream version can be read for those installs. Registered
 # only for the ones with a cheap, stable version endpoint: these lookups gate
@@ -1700,7 +1715,8 @@ mark_upstream_latest \
     "k3s=_k3s_latest_version" \
     "Ollama=_ollama_latest_version" \
     "Kopia=_kopia_latest_version" \
-    "krdpc=_krdpc_latest_version"
+    "krdpc=_krdpc_latest_version" \
+    "WinBoat=_winboat_latest_version"
 
 # Utilities whose own run is a complete system upgrade, so the pre-flight package
 # refresh must not upgrade ahead of them -- see mark_full_upgrade in utilities.sh.

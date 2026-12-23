@@ -47,6 +47,94 @@ _repair_gate() {
     return 1
 }
 
+# Can we actually ask the user something? /dev/tty exists and looks readable in
+# a session with no controlling terminal, where opening it fails -- so open it
+# rather than testing the device node.
+_have_tty() {
+    { : < /dev/tty; } 2>/dev/null
+}
+
+# Monitors as FreeRDP numbers them, with their sizes and positions. Prints
+# nothing and fails when FreeRDP is missing or there is no screen to ask.
+_rdp_list_monitors() {
+    local cmd out
+    for cmd in xfreerdp3 xfreerdp; do
+        command -v "$cmd" &>/dev/null || continue
+        out=$(timeout 10 "$cmd" /list:monitor 2>/dev/null) || continue
+        [[ -n "$out" ]] || continue
+        printf '%s\n' "$out"
+        return 0
+    done
+    return 1
+}
+
+# Is $1 a list of exactly $2 different monitor numbers, such as "1,0"?
+_rdp_monitor_list_valid() {
+    local list="$1" want="$2" n
+    local -a nums seen=()
+    [[ "$list" =~ ^[0-9]+(,[0-9]+)*$ ]] || return 1
+    IFS=',' read -ra nums <<<"$list"
+    (( ${#nums[@]} == want )) || return 1
+    for n in "${nums[@]}"; do
+        [[ -n "${seen[$n]:-}" ]] && return 1
+        seen[$n]=1
+    done
+    return 0
+}
+
+# Ask how many monitors Windows applications should use and in which order, for
+# WinApps and WinBoat (both pass the answer to FreeRDP as /monitors:LIST).
+# Sets _RDP_MONITOR_LIST to the answer ("1,0"); it stays empty for one monitor,
+# no answer, no terminal, or auto_confirm. RDP_MONITORS in the environment
+# answers in advance for unattended runs: a list such as "1,0", or "none".
+# Never fails -- one monitor is how both tools behave without the setting.
+_RDP_MONITOR_LIST=""
+prompt_rdp_monitors() {
+    _RDP_MONITOR_LIST=""
+    local preset="${RDP_MONITORS:-}"
+    if [[ -n "$preset" ]]; then
+        [[ "${preset,,}" == "none" ]] && return 0
+        if _rdp_monitor_list_valid "$preset" "$(awk -F, '{print NF}' <<<"$preset")"; then
+            _RDP_MONITOR_LIST="$preset"
+        else
+            warn "RDP_MONITORS='$preset' is not a list of different monitor numbers such as 1,0 -- ignoring it."
+        fi
+        return 0
+    fi
+    [[ "${CFG_AUTO_CONFIRM:-false}" == "true" ]] && return 0
+    _have_tty || return 0
+
+    local count="" list="" tries
+    echo ""
+    info "Windows applications open on one monitor unless you say which ones to use."
+    if _rdp_list_monitors; then
+        info "FreeRDP numbers your monitors as listed above."
+    fi
+    for (( tries = 0; tries < 3; tries++ )); do
+        read -rp "How many monitors are attached? [1]: " count < /dev/tty
+        count="${count:-1}"
+        [[ "$count" =~ ^[1-9][0-9]?$ ]] && break
+        warn "Enter a number such as 1 or 2."
+        count=""
+    done
+    if [[ -z "$count" || "$count" == 1 ]]; then
+        info "Using one monitor -- nothing to set."
+        return 0
+    fi
+    for (( tries = 0; tries < 3; tries++ )); do
+        read -rp "Monitor numbers, left to right, separated by commas (for example 1,0) [skip]: " list < /dev/tty
+        list="${list// /}"
+        [[ -n "$list" ]] || break
+        if _rdp_monitor_list_valid "$list" "$count"; then
+            _RDP_MONITOR_LIST="$list"
+            return 0
+        fi
+        warn "Enter exactly $count different monitor numbers, such as 1,0."
+    done
+    info "No monitor order given -- nothing set."
+    return 0
+}
+
 # WSL 2 kernels carry a "-microsoft-standard-WSL2" release suffix. /proc/version
 # is read rather than $WSL_DISTRO_NAME, which sudo strips from the environment.
 # Usage: _is_wsl2 [version_file]   (defaults to /proc/version)
@@ -459,6 +547,60 @@ ensure_epel() {
     [[ "${DISTRO_FAMILY:-}" == "rhel" ]] || return 0
     rpm -q epel-release &>/dev/null || pkg_install epel-release || true
     enable_crb
+}
+
+# --- FreeRDP 3 ---------------------------------------------------------------
+# WinApps and WinBoat both show Windows applications through FreeRDP's RemoteApp
+# and both refuse FreeRDP 2. This is the one place that installs it; do not add
+# another copy.
+
+# Install FreeRDP 3 from Flathub, for releases whose repositories still carry
+# only FreeRDP 2.
+freerdp_flatpak_install() {
+    ensure_flatpak || return 1
+    sudo flatpak install -y flathub com.freerdp.FreeRDP || return 1
+    # The apps hand FreeRDP host paths for the shared home drive, so the sandbox
+    # needs to see $HOME.
+    flatpak override --user --filesystem=home com.freerdp.FreeRDP 2>/dev/null || \
+        sudo flatpak override --filesystem=home com.freerdp.FreeRDP 2>/dev/null || return 1
+}
+
+# Major version of the FreeRDP on PATH (xfreerdp3 or xfreerdp), or nothing. The
+# v3 binary is called xfreerdp3 on some distributions and xfreerdp on others,
+# and a v2 binary can satisfy a package install, so the version is read from the
+# program rather than assumed from the package name.
+freerdp_major_version() {
+    local cmd major
+    for cmd in xfreerdp3 xfreerdp; do
+        command -v "$cmd" &>/dev/null || continue
+        major=$("$cmd" --version 2>/dev/null | grep -oP '[0-9]+' | head -1)
+        [[ -n "$major" ]] && { printf '%s\n' "$major"; return 0; }
+    done
+    return 1
+}
+
+# Install FreeRDP 3 with the distribution's package manager. freerdp3-x11 only
+# exists on Debian 13+ / Ubuntu 24.04+; older releases ship it as FreeRDP 2
+# (freerdp2-x11, not usable here), so Flathub is the fallback there. On
+# RHEL-family systems freerdp comes from EPEL.
+ensure_freerdp3() {
+    case "$DISTRO_FAMILY" in
+        debian)
+            if apt-cache show freerdp3-x11 &>/dev/null; then
+                pkg_install freerdp3-x11 || return 1
+            else
+                warn "freerdp3-x11 is not in this release's repositories — installing FreeRDP 3 from Flathub instead."
+                freerdp_flatpak_install || return 1
+            fi
+            ;;
+        fedora|suse) pkg_install freerdp || return 1 ;;
+        rhel)        ensure_epel; pkg_install freerdp || return 1 ;;
+        arch)        pkg_install --needed freerdp || return 1 ;;
+        *)
+            error "No FreeRDP 3 package known for ${DISTRO_NAME:-this system}."
+            return 1
+            ;;
+    esac
 }
 
 # Install a Flathub app system-wide, adding flatpak and the flathub remote first.

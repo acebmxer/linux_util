@@ -2209,6 +2209,88 @@ test_winapps_settle_port_noop_when_free
 test_winapps_settle_port_moves_when_busy
 
 # ============================================================================
+# Test: WinApps VM resources (RAM, CPU, disk) in compose.yaml
+# ============================================================================
+echo ""
+echo "=== WinApps VM Resource Tests ==="
+
+_winapps_test_compose_resources() {
+    cat >"$1" <<'COMPOSE_EOF'
+    environment:
+      VERSION: "11"
+      RAM_SIZE: "4G" # RAM allocated to the Windows VM.
+      CPU_CORES: "4" # CPU cores allocated to the Windows VM.
+      DISK_SIZE: "64G" # Size of the primary hard disk.
+      # DISK2_SIZE: "32G" # Uncomment to add an additional hard disk.
+COMPOSE_EOF
+}
+
+test_winapps_set_compose_value_keeps_comment() {
+    local _f; _f=$(mktemp); _winapps_test_compose_resources "$_f"
+    _winapps_set_compose_value "$_f" RAM_SIZE 16G
+    assert_eq "16G" "$(_winapps_compose_value "$_f" RAM_SIZE)" "_winapps_set_compose_value writes the RAM size"
+    assert_contains "$(<"$_f")" 'RAM_SIZE: "16G" # RAM allocated to the Windows VM.' "the trailing comment survives"
+    assert_contains "$(<"$_f")" '# DISK2_SIZE: "32G"' "commented-out lines are not touched"
+    assert_eq "4" "$(_winapps_compose_value "$_f" CPU_CORES)" "other settings are not touched"
+    rm -f "$_f"
+}
+
+test_winapps_normalise_size() {
+    assert_eq "8G"   "$(_winapps_normalise_size RAM_SIZE 8)"     "RAM '8' becomes 8G"
+    assert_eq "8G"   "$(_winapps_normalise_size RAM_SIZE 8g)"    "RAM '8g' becomes 8G"
+    assert_eq ""     "$(_winapps_normalise_size RAM_SIZE abc)"   "RAM rejects text"
+    assert_eq ""     "$(_winapps_normalise_size RAM_SIZE 0)"     "RAM rejects zero"
+    assert_eq "128G" "$(_winapps_normalise_size DISK_SIZE 128)"  "disk '128' becomes 128G"
+    assert_eq "1T"   "$(_winapps_normalise_size DISK_SIZE 1t)"   "disk accepts terabytes"
+    assert_eq "6"    "$(_winapps_normalise_size CPU_CORES 6)"    "cores accept a whole number"
+    assert_eq ""     "$(_winapps_normalise_size CPU_CORES 2G)"   "cores reject a size suffix"
+}
+
+# Runs _winapps_choose_resources on a pseudo-terminal (it reads /dev/tty) with
+# the given typed answers, against a fresh compose file in $_WINAPPS_TEST_DIR.
+_winapps_test_choose() {
+    local _input="$1" _driver
+    _driver=$(mktemp)
+    cat > "$_driver" <<DRIVER_EOF
+source '${SCRIPT_DIR}/lib/installers/winapps.sh'
+_WINAPPS_SRC='${_WINAPPS_TEST_DIR}'
+info() { echo "INFO: \$*"; }; warn() { echo "WARN: \$*"; }
+_winapps_choose_resources
+DRIVER_EOF
+    { sleep 0.5; printf '%b' "$_input"; } | timeout -k 2 10 script -qefc "bash '$_driver'" /dev/null 2>/dev/null | tr -d '\r'
+    rm -f "$_driver"
+}
+
+test_winapps_choose_resources_changes_values() {
+    if ! command -v script &>/dev/null; then _skip "WinApps VM resources prompt (no util-linux script)"; return; fi
+    _WINAPPS_TEST_DIR=$(mktemp -d); _winapps_test_compose_resources "$_WINAPPS_TEST_DIR/compose.yaml"
+    local _out
+    # Change, RAM 8, cores 'x' (rejected) then 6, disk Enter (keep).
+    _out=$(_winapps_test_choose 'c\n8\nx\n6\n\n')
+    assert_eq "8G"  "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" RAM_SIZE)"  "chosen RAM is written"
+    assert_eq "6"   "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" CPU_CORES)" "a rejected answer is asked again"
+    assert_eq "64G" "$(_winapps_compose_value "$_WINAPPS_TEST_DIR/compose.yaml" DISK_SIZE)" "Enter keeps the disk size"
+    assert_contains "$_out" "is not valid here" "a bad answer is explained"
+    rm -rf "$_WINAPPS_TEST_DIR"
+}
+
+test_winapps_choose_resources_keeps_defaults() {
+    if ! command -v script &>/dev/null; then _skip "WinApps VM resources defaults (no util-linux script)"; return; fi
+    _WINAPPS_TEST_DIR=$(mktemp -d); _winapps_test_compose_resources "$_WINAPPS_TEST_DIR/compose.yaml"
+    local _before _out
+    _before=$(<"$_WINAPPS_TEST_DIR/compose.yaml")
+    _out=$(_winapps_test_choose '\n')
+    assert_eq "$_before" "$(<"$_WINAPPS_TEST_DIR/compose.yaml")" "Enter keeps the defaults and leaves the file alone"
+    assert_contains "$_out" "4G RAM, 4 CPU cores and a 64G disk" "the current values are shown"
+    rm -rf "$_WINAPPS_TEST_DIR"
+}
+
+test_winapps_set_compose_value_keeps_comment
+test_winapps_normalise_size
+test_winapps_choose_resources_changes_values
+test_winapps_choose_resources_keeps_defaults
+
+# ============================================================================
 # Test: WinApps credential sync (compose.yaml -> winapps.conf)
 # ============================================================================
 echo ""
@@ -2285,6 +2367,132 @@ test_winapps_compose_value_reads_quoted_setting
 test_winapps_shell_quote_protects_expansion
 test_winapps_sync_replaces_placeholders
 test_winapps_sync_keeps_user_values
+
+# ============================================================================
+# Test: monitor order prompt (WinApps RDP_FLAGS, WinBoat settings file)
+# ============================================================================
+echo ""
+echo "=== Monitor Order Tests ==="
+
+source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+
+test_rdp_monitor_list_valid_checks_count_and_repeats() {
+    assert_true "a list of the asked-for count is valid" _rdp_monitor_list_valid "1,0" 2
+    assert_true "one monitor is a valid list of one" _rdp_monitor_list_valid "0" 1
+    _rdp_monitor_list_valid "1,1" 2 && _fail "a repeated monitor is refused" || _pass "a repeated monitor is refused"
+    _rdp_monitor_list_valid "1" 2 && _fail "too few monitors are refused" || _pass "too few monitors are refused"
+    _rdp_monitor_list_valid "1,0,2" 2 && _fail "too many monitors are refused" || _pass "too many monitors are refused"
+    _rdp_monitor_list_valid "a,b" 2 && _fail "non-numbers are refused" || _pass "non-numbers are refused"
+    _rdp_monitor_list_valid "1,,0" 3 && _fail "an empty entry is refused" || _pass "an empty entry is refused"
+}
+
+test_prompt_rdp_monitors_preset() {
+    local out
+    out=$(RDP_MONITORS="1,0" prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "1,0" "$out" "RDP_MONITORS answers the monitor prompt in advance"
+    out=$(RDP_MONITORS="none" prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "RDP_MONITORS=none sets nothing"
+    out=$(RDP_MONITORS="1,1" prompt_rdp_monitors >/dev/null 2>&1; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "an invalid RDP_MONITORS is ignored"
+    out=$(unset RDP_MONITORS; CFG_AUTO_CONFIRM=true prompt_rdp_monitors >/dev/null; echo "$_RDP_MONITOR_LIST")
+    assert_eq "" "$out" "auto_confirm never stops to ask about monitors"
+}
+
+_winapps_test_monitor_conf() {
+    cat >"$1" <<CONF_EOF
+RDP_USER="u"
+RDP_FLAGS="${2:-/cert:tofu /sound /microphone +home-drive}"
+DEBUG="true"
+CONF_EOF
+}
+
+test_winapps_monitors_added_once() {
+    local _conf="${LOG_DIR}/monitor_conf"
+    _winapps_test_monitor_conf "$_conf"
+    (
+        _WINAPPS_CONF="$_conf"
+        RDP_MONITORS="1,0" _winapps_configure_monitors >/dev/null
+        RDP_MONITORS="0,2" _winapps_configure_monitors >/dev/null
+    )
+    # grep -F: assert_contains reads '+' as a pattern character.
+    assert_eq "1" "$(grep -cF 'RDP_FLAGS="/cert:tofu /sound /microphone +home-drive +span /monitors:1,0"' "$_conf")" \
+        "WinApps monitors are appended to RDP_FLAGS with +span"
+    assert_eq "1" "$(grep -c '/monitors:' "$_conf")" "a second run does not add monitors again"
+    assert_contains "$(<"$_conf")" 'DEBUG="true"' "the other settings are untouched"
+}
+
+test_winapps_monitors_keep_existing_span() {
+    local _conf="${LOG_DIR}/monitor_conf_span"
+    _winapps_test_monitor_conf "$_conf" "/cert:tofu +span"
+    (
+        _WINAPPS_CONF="$_conf"
+        RDP_MONITORS="1,0" _winapps_configure_monitors >/dev/null
+    )
+    assert_eq "1" "$(grep -cF 'RDP_FLAGS="/cert:tofu +span /monitors:1,0"' "$_conf")" \
+        "an RDP_FLAGS that already has +span does not get a second one"
+}
+
+test_winboat_monitors_new_file() {
+    command -v python3 &>/dev/null || { _skip "python3 missing — WinBoat settings write not tested"; return; }
+    local _dir="${LOG_DIR}/winboat_new" _out
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/.winboat/winboat.config.json"
+        _winboat_write_monitors "1,0" number >/dev/null && python3 -I -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(c["rdpArgs"][0]["newArg"], c["rdpArgs"][0]["isReplacement"], c["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "/monitors:1,0 False 2" "$_out" "a new WinBoat file gets the monitors and Span (number style)"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/.winboat/string.json"
+        _winboat_write_monitors "1,0" string >/dev/null && python3 -I -c '
+import json, sys
+print(json.load(open(sys.argv[1]))["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "Span" "$_out" "a new WinBoat file gets Span as text in string style"
+}
+
+test_winboat_monitors_existing_file() {
+    command -v python3 &>/dev/null || { _skip "python3 missing — WinBoat settings write not tested"; return; }
+    local _dir="${LOG_DIR}/winboat_old" _out
+    mkdir -p "$_dir"
+    cat >"$_dir/none.json" <<'JSON_EOF'
+{"scale": 100, "multiMonitor": 0, "rdpArgs": [{"newArg": "/sec:tls", "isReplacement": false}]}
+JSON_EOF
+    cat >"$_dir/multimon.json" <<'JSON_EOF'
+{"multiMonitor": 1, "rdpArgs": []}
+JSON_EOF
+    printf '{ not json' >"$_dir/broken.json"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/none.json"
+        _winboat_write_monitors "1,0" string >/dev/null && python3 -I -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(c["scale"], c["multiMonitor"], [a["newArg"] for a in c["rdpArgs"]])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "100 2 ['/sec:tls', '/monitors:1,0']" "$_out" \
+        "an existing WinBoat file keeps its settings and arguments, and its number style"
+    _out=$(
+        _WINBOAT_CONFIG="$_dir/multimon.json"
+        _winboat_write_monitors "1,0" number >/dev/null && python3 -I -c '
+import json, sys
+print(json.load(open(sys.argv[1]))["multiMonitor"])' "$_WINBOAT_CONFIG"
+    )
+    assert_eq "1" "$_out" "a monitor mode already chosen in WinBoat is left alone"
+    (
+        _WINBOAT_CONFIG="$_dir/broken.json"
+        _winboat_write_monitors "1,0" number >/dev/null 2>&1
+    ) && _fail "a broken WinBoat file is refused" || _pass "a broken WinBoat file is refused"
+    assert_eq "{ not json" "$(<"$_dir/broken.json")" "a broken WinBoat file is not overwritten"
+}
+
+test_rdp_monitor_list_valid_checks_count_and_repeats
+test_prompt_rdp_monitors_preset
+test_winapps_monitors_added_once
+test_winapps_monitors_keep_existing_span
+test_winboat_monitors_new_file
+test_winboat_monitors_existing_file
 
 # ============================================================================
 # Test: WinApps launcher filtering during detection
@@ -6634,6 +6842,203 @@ test_krdpc_version_spelling() {
     assert_eq $'0.1.0-beta.7\n0.1.0-beta.7\nnone=[]' "$out" "rpm, deb and Arch spellings of the version all read like the release tag"
 }
 
+# --- WinBoat ---
+echo ""
+echo "=== WinBoat ==="
+
+test_winboat_registered() {
+    local f="${SCRIPT_DIR}/lib/installers.sh" gaps=0 fn line
+    grep -qE '^[[:space:]]*register_utility "WinBoat"[[:space:]]+install_winboat ' "$f" || { gaps=1; echo "  not registered"; }
+    grep -qF 'UTILITY_CATEGORY["WinBoat"]="Productivity"' "$f" || { gaps=1; echo "  no category"; }
+    grep -qF 'UTILITY_DESCRIPTION["WinBoat"]=' "$f" || { gaps=1; echo "  no description"; }
+    grep -qF '"WinBoat=/usr/bin/winboat"' "$f" && grep -qF '"WinBoat=_winboat_latest_version"' "$f" || { gaps=1; echo "  no upstream marker"; }
+    for fn in install check uninstall update get_version; do
+        grep -q "^${fn}_winboat()" "${SCRIPT_DIR}/lib/installers/winboat.sh" || { gaps=1; echo "  missing ${fn}_winboat"; }
+    done
+    grep -qxF "    'WinBoat'" "${SCRIPT_DIR}/completions/_linux_util" || { gaps=1; echo "  missing zsh completion"; }
+    grep -qxF "WinBoat" "${SCRIPT_DIR}/completions/linux_util.bash" || { gaps=1; echo "  missing bash completion"; }
+    grep -qF '| **WinBoat** |' "${SCRIPT_DIR}/docs/utilities.md" || { gaps=1; echo "  missing docs row"; }
+    # Offered only where its release has a package: x86_64 on Fedora, Debian and Ubuntu.
+    line=$(grep -n 'register_utility "WinBoat"' "$f" | cut -d: -f1)
+    sed -n "$((line-1))p" "$f" | grep -qF '"$(uname -m)" == "x86_64"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF '"fedora"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF '"debian"' || { gaps=1; echo "  architecture or distro gate wrong"; }
+    assert_eq "0" "$gaps" "WinBoat is registered with category, description, upstream marker, completions, docs row, gate and all five functions"
+}
+
+# The names WinBoat's v0.9.2 release really publishes: only the package for this
+# family is taken, never the AppImage, the tarball or the guest-server zip.
+test_winboat_release_names() {
+    local out fam n
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        for fam in fedora debian suse arch; do
+            DISTRO_FAMILY=$fam
+            for n in winboat-0.9.2-x86_64.rpm winboat-0.9.2-amd64.deb winboat-0.9.2-x64.tar.gz \
+                     winboat-0.9.2-x86_64.AppImage winboat-linux-unpacked.zip winboat_guest_server.zip; do
+                re=$(_winboat_asset_re) || { echo "none:$fam"; break; }
+                [[ "$n" =~ ^(${re})$ ]] && echo "match:$fam:$n"
+            done
+        done
+    )
+    assert_contains "$out" "^match:fedora:winboat-0.9.2-x86_64.rpm$" "Fedora takes the rpm"
+    assert_contains "$out" "^match:debian:winboat-0.9.2-amd64.deb$" "Debian and Ubuntu take the deb"
+    assert_eq "2" "$(grep -c '^match:' <<<"$out")" "no other release file is taken"
+    assert_contains "$out" "^none:suse$" "openSUSE has no WinBoat package"
+    assert_contains "$out" "^none:arch$" "Arch has no WinBoat package"
+}
+
+test_winboat_version_and_update() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        _ver_from_pkg() { printf '%s\n' '0.9.2'; }
+        get_version_winboat
+        _ver_from_pkg() { return 1; }; echo "none=[$(get_version_winboat)]"
+        github_latest_tag() { echo v0.9.2; }
+        _ver_from_pkg() { printf '%s\n' '0.9.2'; }
+        _winboat_install_release() { echo "reinstalled"; }
+        update_winboat
+        github_latest_tag() { echo v0.9.3; }
+        update_winboat
+    )
+    assert_contains "$out" "^0\.9\.2$" "the installed version reads like the release tag"
+    assert_contains "$out" "^none=\[\]$" "no version when the package is missing"
+    assert_eq "1" "$(grep -c '^reinstalled$' <<<"$out")" "update downloads only when the release is newer"
+}
+
+test_winboat_install_flow() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/winboat.sh"
+        ensure_tools() { echo "tools"; }
+        ensure_freerdp3() { echo "freerdp3"; }
+        freerdp_major_version() { echo 3; }
+        _winboat_install_release() { echo "release"; }
+        _winboat_prerequisite_hints() { echo "hints"; }
+        pkg_remove() { echo "remove:$*"; }
+        install_winboat
+        ensure_freerdp3() { return 1; }
+        install_winboat || echo "stopped-without-freerdp"
+        uninstall_winboat
+    )
+    assert_eq $'tools\nfreerdp3\nrelease\nhints' "$(grep -E '^(tools|freerdp3|release|hints)$' <<<"$out" | head -4)" "install adds FreeRDP 3, then the package, then says what else is needed"
+    assert_contains "$out" "^stopped-without-freerdp$" "install stops when FreeRDP 3 cannot be provided"
+    assert_eq "1" "$(grep -c '^release$' <<<"$out")" "the package is not installed without FreeRDP 3"
+    assert_contains "$out" "^remove:winboat$" "uninstall removes the package"
+    assert_contains "$out" "container, its disk and ~/.local/share/winboat-app were left" "uninstall says what it kept"
+}
+
+# --- Docker Sandboxes ---
+echo ""
+echo "=== Docker Sandboxes ==="
+
+test_docker_sandboxes_registered() {
+    local f="${SCRIPT_DIR}/lib/installers.sh" gaps=0 fn line
+    grep -qE '^[[:space:]]*register_utility "Docker Sandboxes"[[:space:]]+install_docker_sandboxes ' "$f" || { gaps=1; echo "  not registered"; }
+    grep -qF 'UTILITY_CATEGORY["Docker Sandboxes"]="Development"' "$f" || { gaps=1; echo "  no category"; }
+    grep -qF 'UTILITY_SUBCATEGORY["Docker Sandboxes"]="AI Tools"' "$f" || { gaps=1; echo "  no subcategory"; }
+    grep -qF 'UTILITY_DESCRIPTION["Docker Sandboxes"]=' "$f" || { gaps=1; echo "  no description"; }
+    for fn in install check uninstall update get_version; do
+        grep -q "^${fn}_docker_sandboxes()" "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh" || { gaps=1; echo "  missing ${fn}_docker_sandboxes"; }
+    done
+    grep -qxF "    'Docker Sandboxes'" "${SCRIPT_DIR}/completions/_linux_util" || { gaps=1; echo "  missing zsh completion"; }
+    grep -qxF "Docker Sandboxes" "${SCRIPT_DIR}/completions/linux_util.bash" || { gaps=1; echo "  missing bash completion"; }
+    grep -qF '| **Docker Sandboxes** |' "${SCRIPT_DIR}/docs/utilities.md" || { gaps=1; echo "  missing docs row"; }
+    # Offered only on Ubuntu 24.04 and newer, x86_64 or arm64: the releases Docker documents.
+    line=$(grep -n 'register_utility "Docker Sandboxes"' "$f" | cut -d: -f1)
+    sed -n "$((line-1))p" "$f" | grep -qF '"$DISTRO_ID" == "ubuntu"' && \
+        sed -n "$((line-1))p" "$f" | grep -qF -- '-ge 24' && \
+        sed -n "$((line-1))p" "$f" | grep -qF 'x86_64' && \
+        sed -n "$((line-1))p" "$f" | grep -qF 'aarch64' || { gaps=1; echo "  distro or architecture gate wrong"; }
+    assert_eq "0" "$gaps" "Docker Sandboxes is registered with category, description, completions, docs row, gate and all five functions"
+}
+
+test_docker_sandboxes_install_flow() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh"
+        PKG_MGR=apt DISTRO_ID=ubuntu DISTRO_VERSION_ID=24.04 DISTRO_VERSION_CODENAME=noble
+        dpkg() { echo amd64; }
+        ensure_tools() { echo "tools"; }
+        _sbx_repo_present() { return 1; }
+        _add_apt_repo() { echo "repo:$4:$5"; }
+        pkg_install() { echo "pkg:$*"; }
+        _sbx_prerequisite_hints() { echo "hints"; }
+        install_docker_sandboxes
+        _sbx_repo_present() { return 0; }
+        install_docker_sandboxes
+        DISTRO_VERSION_ID=22.04; install_docker_sandboxes || echo "refused-22.04"
+        DISTRO_VERSION_ID=24.04 DISTRO_ID=linuxmint; install_docker_sandboxes || echo "refused-mint"
+    )
+    assert_eq $'tools\nrepo:/etc/apt/sources.list.d/docker.list:9DC858229FC7DD38854AE2D88D81803C0EBFCD88\npkg:docker-sbx\nhints\ntools\npkg:docker-sbx\nhints' \
+        "$(grep -E '^(tools|repo:|pkg:|hints)' <<<"$out")" "install adds Docker's repository with its key fingerprint once, then the package, then says what else is needed"
+    assert_contains "$out" "^refused-22.04$" "Ubuntu 22.04 is refused"
+    assert_contains "$out" "^refused-mint$" "Linux Mint is refused"
+}
+
+test_docker_sandboxes_uninstall_and_version() {
+    local out
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/docker_sandboxes.sh"
+        pkg_remove() { echo "remove:$*"; }
+        run_as_root() { echo "root:$*"; }
+        pkg_check_installed() { [[ "$1" == docker-ce ]]; }
+        uninstall_docker_sandboxes
+        pkg_check_installed() { return 1; }
+        uninstall_docker_sandboxes
+        pkg_upgrade() { echo "upgrade:$*"; }
+        update_docker_sandboxes
+        _ver_from_pkg() { printf '%s\n' '0.24.2'; }
+        get_version_docker_sandboxes
+        _ver_from_pkg() { return 1; }; echo "none=[$(get_version_docker_sandboxes)]"
+    )
+    assert_eq "2" "$(grep -c '^remove:docker-sbx$' <<<"$out")" "uninstall removes the package"
+    assert_eq "1" "$(grep -c '^root:rm -f /etc/apt/sources.list.d/docker.list' <<<"$out")" "Docker's repository is removed only when Docker Engine is not installed"
+    assert_contains "$out" "^upgrade:docker-sbx$" "update upgrades the package"
+    assert_contains "$out" "^0\.24\.2$" "the version reads from the package"
+    assert_contains "$out" "^none=\[\]$" "no version when the package is missing"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/docker.sh")" "pkg_check_installed docker-sbx" "Docker's uninstall keeps the shared repository while Docker Sandboxes is installed"
+}
+
+# WinApps and WinBoat both use the one FreeRDP 3 step in _shared.sh.
+test_freerdp3_shared_helper() {
+    local out dir
+    dir=$(mktemp -d)
+    printf '#!/bin/sh\necho "This is FreeRDP version 3.9.0"\n' >"$dir/xfreerdp3"
+    printf '#!/bin/sh\necho "This is FreeRDP version 2.11.7"\n' >"$dir/xfreerdp"
+    chmod +x "$dir/xfreerdp3" "$dir/xfreerdp"
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+        PATH="$dir:/usr/bin:/bin"; freerdp_major_version
+        rm "$dir/xfreerdp3"; PATH="$dir:/usr/bin:/bin"; freerdp_major_version
+        rm "$dir/xfreerdp"; PATH="$dir:/usr/bin:/bin"; freerdp_major_version || echo "none"
+    )
+    rm -rf "$dir"
+    assert_eq $'3\n2\nnone' "$out" "freerdp_major_version reads xfreerdp3, then xfreerdp, then reports nothing"
+
+    out=$(
+        source "${SCRIPT_DIR}/lib/installers/_shared.sh"
+        pkg_install() { echo "pkg:$*"; }
+        ensure_epel() { echo "epel"; }
+        warn() { echo "warn"; }
+        freerdp_flatpak_install() { echo "flatpak"; }
+        apt-cache() { return 0; }
+        DISTRO_FAMILY=debian; ensure_freerdp3
+        apt-cache() { return 1; }
+        DISTRO_FAMILY=debian; ensure_freerdp3
+        DISTRO_FAMILY=fedora; ensure_freerdp3
+        DISTRO_FAMILY=rhel;   ensure_freerdp3
+        DISTRO_FAMILY=arch;   ensure_freerdp3
+        error() { :; }
+        DISTRO_FAMILY=alpine; ensure_freerdp3 || echo "unsupported"
+    )
+    assert_eq $'pkg:freerdp3-x11\nwarn\nflatpak\npkg:freerdp\nepel\npkg:freerdp\npkg:--needed freerdp\nunsupported' "$out" "ensure_freerdp3 picks the right package or Flathub per family"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/winapps.sh")" "ensure_freerdp3" "WinApps installs FreeRDP 3 through the shared step"
+    assert_contains "$(cat "${SCRIPT_DIR}/lib/installers/winboat.sh")" "ensure_freerdp3" "WinBoat installs FreeRDP 3 through the shared step"
+    assert_false "WinApps keeps no private copy of the FreeRDP install" grep -q "freerdp3-x11\|com.freerdp.FreeRDP" "${SCRIPT_DIR}/lib/installers/winapps.sh"
+}
+
 # --- Verified GitHub downloads ---
 _GH_FIXTURE='{"tag_name": "v1.2.3","assets": [
  {"name": "tool_1.2.3_linux_x86_64.tar.gz","uploader": {"login": "bot"},"size": 9,"digest": "sha256:'"$(printf 'a%.0s' {1..64})"'","browser_download_url": "https://x/tool_1.2.3_linux_x86_64.tar.gz"},
@@ -7429,6 +7834,14 @@ test_github_binary_install_without_find
 test_krdpc_registered
 test_krdpc_release_lookup
 test_krdpc_version_spelling
+test_winboat_registered
+test_winboat_release_names
+test_winboat_version_and_update
+test_winboat_install_flow
+test_freerdp3_shared_helper
+test_docker_sandboxes_registered
+test_docker_sandboxes_install_flow
+test_docker_sandboxes_uninstall_and_version
 test_github_asset_info
 test_github_asset_download_checks_digest
 test_upstream_arch_and_regex

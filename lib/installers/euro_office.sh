@@ -47,11 +47,9 @@ get_version_euro_office() {
     return 1
 }
 
-# Can we actually ask the user something? Open /dev/tty rather than testing the
-# device node — it exists and looks readable in a session with no controlling
-# terminal, where opening it fails.
+# Can we actually ask the user something? See _have_tty in _shared.sh.
 _euroffice_have_tty() {
-    { : < /dev/tty; } 2>/dev/null
+    _have_tty
 }
 
 # Everything the build needs from Docker, checked before anything is downloaded.
